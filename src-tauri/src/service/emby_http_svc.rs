@@ -1,4 +1,4 @@
-use std::{collections::HashMap, str::FromStr};
+use std::collections::HashMap;
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::{Deserialize, Serialize};
@@ -13,9 +13,86 @@ fn join_emby_url(base_url: &str, endpoint: &str) -> String {
     format!("{}/{}", base_url.trim_end_matches('/'), endpoint.trim_start_matches('/'))
 }
 
+pub(crate) fn emby_request_headers(server: &emby_server_mapper::EmbyServer) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(server.user_agent.as_deref().unwrap()).unwrap());
+    headers.insert(HeaderName::from_static("x-emby-token"), HeaderValue::from_str(server.auth_token.as_deref().unwrap()).unwrap());
+    headers.insert("X-Emby-Client", HeaderValue::from_str(server.client.as_deref().unwrap()).unwrap());
+    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(server.device.as_deref().unwrap()).unwrap());
+    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(server.device_id.as_deref().unwrap()).unwrap());
+    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(server.client_version.as_deref().unwrap()).unwrap());
+    headers
+}
+
+enum RequestMethod {
+    Get,
+    Delete,
+    Post(String),
+}
+
+async fn send_emby_request(
+    state: &tauri::State<'_, AppState>,
+    emby_server: &emby_server_mapper::EmbyServer,
+    request_method: RequestMethod,
+    url: url::Url,
+    mut headers: HeaderMap,
+    (method, log_label): (&str, &str),
+) -> anyhow::Result<String> {
+    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id.clone(), state).await;
+    let client = http_pool::get_api_http_client(proxy_url, state).await?;
+    let (builder, body) = match &request_method {
+        RequestMethod::Get => (client.get(url), None),
+        RequestMethod::Delete => (client.delete(url), None),
+        RequestMethod::Post(body) => {
+            headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_static("application/json; charset=UTF-8"));
+            (client.post(url).body(body.clone()), Some(body))
+        }
+    };
+    let builder = builder.headers(headers);
+    let builder_print = match body {
+        Some(body) => format!("{:?} {}", &builder, body),
+        None => format!("{:?}", &builder),
+    };
+    let response = builder.send().await;
+    tracing::debug!(method = method, "{} request {} response {:?}", log_label, builder_print, &response);
+    let response = response?;
+    if !response.status().is_success() {
+        return Err(anyhow::anyhow!("{}", response.status()));
+    }
+    let text = response.text().await?;
+    tracing::debug!(method = method, "{} response text {}", log_label, text);
+    Ok(text)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::join_emby_url;
+    use super::{emby_request_headers, join_emby_url};
+    use crate::mapper::emby_server_mapper::EmbyServer;
+
+    #[test]
+    fn authenticated_headers_include_client_identity() {
+        let server = EmbyServer {
+            user_agent: Some("test-agent".into()),
+            auth_token: Some("test-token".into()),
+            client: Some("test-client".into()),
+            device: Some("test-device".into()),
+            device_id: Some("test-device-id".into()),
+            client_version: Some("1.0".into()),
+            ..Default::default()
+        };
+        let headers = emby_request_headers(&server);
+        assert_eq!(headers.len(), 6);
+        for (name, value) in [
+            ("user-agent", "test-agent"),
+            ("x-emby-token", "test-token"),
+            ("x-emby-client", "test-client"),
+            ("x-emby-device-name", "test-device"),
+            ("x-emby-device-id", "test-device-id"),
+            ("x-emby-client-version", "1.0"),
+        ] {
+            assert_eq!(headers[name], value);
+        }
+    }
 
     #[test]
     fn joins_configured_emby_base_and_endpoint() {
@@ -35,26 +112,10 @@ pub async fn get_server_info(param: EmbyGetServerInfoParam, state: &tauri::State
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), "System/Info/Public"))?;
     let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .get(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("获取emby服务器信息 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("获取emby服务器信息 response text {}", text);
-    Ok(text)
+    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_deref().unwrap()).unwrap());
+    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("get_server_info", "获取emby服务器信息")).await
 }
 
 pub async fn authenticate_by_name(param: EmbyAuthenticateByNameParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -62,33 +123,25 @@ pub async fn authenticate_by_name(param: EmbyAuthenticateByNameParam, state: &ta
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id.clone(), state).await;
     let url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), "Users/AuthenticateByName"))?;
     let body = serde_json::json!({
             "Username": emby_server.username.as_ref().unwrap(),
             "Pw": emby_server.password.as_ref().unwrap(),
         }).to_string();
     let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_str("application/json; charset=UTF-8").unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Authorization").unwrap(), HeaderValue::from_str(&format!(r#"Emby Client="{}", Device="{}", DeviceId="{}", Version="{}""#, emby_server.client.unwrap(), emby_server.device.unwrap(), emby_server.device_id.unwrap(), emby_server.client_version.unwrap())).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .post(url)
-        .headers(headers)
-        .body(body.clone());
-    let builder_print = format!("{:?} {}", &builder, body);
-    let response = builder.send().await;
-    tracing::debug!("登录emby服务器 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("登录emby服务器 response text {}", text);
-    Ok(text)
+    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_deref().unwrap()).unwrap());
+    let authorization = format!(
+        r#"Emby Client="{}", Device="{}", DeviceId="{}", Version="{}""#,
+        emby_server.client.as_deref().unwrap(),
+        emby_server.device.as_deref().unwrap(),
+        emby_server.device_id.as_deref().unwrap(),
+        emby_server.client_version.as_deref().unwrap(),
+    );
+    headers.insert(HeaderName::from_static("x-emby-authorization"), HeaderValue::from_str(&authorization).unwrap());
+    send_emby_request(
+        state, &emby_server, RequestMethod::Post(body), url, headers,
+        ("authenticate_by_name", "登录emby服务器"),
+    ).await
 }
 
 pub async fn logout(param: EmbyLogoutParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -96,33 +149,12 @@ pub async fn logout(param: EmbyLogoutParam, state: &tauri::State<'_, AppState>) 
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), "Sessions/Logout"))?;
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_str("application/json; charset=UTF-8").unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .post(url)
-        .headers(headers)
-        .body(serde_json::json!({}).to_string());
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("登出emby服务器 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("登出emby服务器 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(
+        state, &emby_server, RequestMethod::Post("{}".into()), url, headers,
+        ("logout", "登出emby服务器"),
+    ).await
 }
 
 pub async fn search(param: EmbySearchParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -130,7 +162,6 @@ pub async fn search(param: EmbySearchParam, state: &tauri::State<'_, AppState>) 
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Users/{}/Items", emby_server.user_id.clone().unwrap())))?;
     url.query_pairs_mut()
         .append_pair("SearchTerm", &param.search_str)
@@ -139,29 +170,8 @@ pub async fn search(param: EmbySearchParam, state: &tauri::State<'_, AppState>) 
         .append_pair("Fields", "AlternateMediaSources,MediaSources,ProductionYear,EndDate")
         .append_pair("StartIndex", &param.start_index.to_string())
         .append_pair("Limit", &param.limit.to_string());
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .get(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("搜索媒体库 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("搜索媒体库 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("search", "搜索媒体库")).await
 }
 
 pub async fn get_continue_play_list(param: EmbyGetContinuePlayListParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -169,36 +179,14 @@ pub async fn get_continue_play_list(param: EmbyGetContinuePlayListParam, state: 
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Users/{}/Items/Resume", emby_server.user_id.clone().unwrap())))?;
     url.query_pairs_mut()
         .append_pair("Recursive", "true")
         .append_pair("MediaTypes", "Video")
         .append_pair("StartIndex", &param.start_index.to_string())
         .append_pair("Limit", &param.limit.to_string());
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .get(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("首页继续播放列表 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("首页继续播放列表 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("get_continue_play_list", "首页继续播放列表")).await
 }
 
 pub async fn get_favorite_list(param: EmbyGetFavoriteListParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -206,7 +194,6 @@ pub async fn get_favorite_list(param: EmbyGetFavoriteListParam, state: &tauri::S
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Users/{}/Items", emby_server.user_id.clone().unwrap())))?;
     url.query_pairs_mut()
         .append_pair("Recursive", "true")
@@ -215,29 +202,8 @@ pub async fn get_favorite_list(param: EmbyGetFavoriteListParam, state: &tauri::S
         .append_pair("Fields", "AlternateMediaSources,MediaSources,ProductionYear,EndDate,Overview")
         .append_pair("StartIndex", &param.start_index.to_string())
         .append_pair("Limit", &param.limit.to_string());
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .get(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("收藏列表 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("收藏列表 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("get_favorite_list", "收藏列表")).await
 }
 
 pub async fn next_up(param: EmbyNextUpParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -245,7 +211,6 @@ pub async fn next_up(param: EmbyNextUpParam, state: &tauri::State<'_, AppState>)
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), "Shows/NextUp"))?;
     url.query_pairs_mut()
         .append_pair("Fields", "AlternateMediaSources,MediaSources")
@@ -253,29 +218,8 @@ pub async fn next_up(param: EmbyNextUpParam, state: &tauri::State<'_, AppState>)
         .append_pair("SeriesId", &param.series_id)
         .append_pair("StartIndex", &param.start_index.to_string())
         .append_pair("Limit", &param.limit.to_string());
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .get(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("接下来播放的剧集 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("接下来播放的剧集 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("next_up", "接下来播放的剧集")).await
 }
 
 pub async fn get_media_library_list(param: EmbyGetMediaLibraryListParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -283,31 +227,9 @@ pub async fn get_media_library_list(param: EmbyGetMediaLibraryListParam, state: 
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Users/{}/Views", emby_server.user_id.clone().unwrap())))?;
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .get(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("首页媒体库列表 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("首页媒体库列表 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("get_media_library_list", "首页媒体库列表")).await
 }
 
 pub async fn get_media_library_child_latest(param: EmbyGetMediaLibraryChildLatestParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -315,34 +237,12 @@ pub async fn get_media_library_child_latest(param: EmbyGetMediaLibraryChildLates
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Users/{}/Items/Latest", emby_server.user_id.clone().unwrap())))?;
     url.query_pairs_mut()
         .append_pair("ParentId", &param.parent_id)
         .append_pair("Limit", &param.limit.to_string());
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .get(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("首页媒体库子项目最新几条 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("首页媒体库子项目最新几条 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("get_media_library_child_latest", "首页媒体库子项目最新几条")).await
 }
 
 pub async fn get_media_library_child(param: EmbyGetMediaLibraryChildParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -350,7 +250,6 @@ pub async fn get_media_library_child(param: EmbyGetMediaLibraryChildParam, state
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Users/{}/Items", emby_server.user_id.clone().unwrap())))?;
     url.query_pairs_mut()
         .append_pair("Recursive", "true")
@@ -358,29 +257,8 @@ pub async fn get_media_library_child(param: EmbyGetMediaLibraryChildParam, state
         .append_pair("ParentId", &param.parent_id)
         .append_pair("StartIndex", &param.start_index.to_string())
         .append_pair("Limit", &param.limit.to_string());
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .get(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("首页媒体库子项目 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("首页媒体库子项目 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("get_media_library_child", "首页媒体库子项目")).await
 }
 
 pub async fn count(param: EmbyCountParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -388,33 +266,11 @@ pub async fn count(param: EmbyCountParam, state: &tauri::State<'_, AppState>) ->
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), "Items/Counts"))?;
     url.query_pairs_mut()
         .append_pair("UserId", &emby_server.user_id.as_ref().unwrap());
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .get(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("剧集数量统计 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("剧集数量统计 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("count", "剧集数量统计")).await
 }
 
 pub async fn items(param: EmbyItemsParam, state: &tauri::State<'_, AppState>, use_cache: bool) -> anyhow::Result<String> {
@@ -428,30 +284,9 @@ pub async fn items(param: EmbyItemsParam, state: &tauri::State<'_, AppState>, us
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Users/{}/Items/{}", emby_server.user_id.clone().unwrap(), param.item_id)))?;
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .get(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("item详情 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("item详情 response text {}", text);
+    let headers = emby_request_headers(&emby_server);
+    let text = send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("items", "item详情")).await?;
     state.emby_http_cache.write().await.insert(cache_key, text.clone());
     Ok(text)
 }
@@ -461,34 +296,12 @@ pub async fn seasons(param: EmbySeasonsParam, state: &tauri::State<'_, AppState>
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Shows/{}/Seasons", param.series_id)))?;
     url.query_pairs_mut()
         .append_pair("Fields", "ProductionYear,Overview")
         .append_pair("UserId", &emby_server.user_id.as_ref().unwrap());
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .get(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("剧下的季列表 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("剧下的季列表 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("seasons", "剧下的季列表")).await
 }
 
 pub async fn episodes(param: EmbyEpisodesParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -496,7 +309,6 @@ pub async fn episodes(param: EmbyEpisodesParam, state: &tauri::State<'_, AppStat
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Shows/{}/Episodes", param.series_id)))?;
     url.query_pairs_mut()
         .append_pair("SeasonId", &param.season_id)
@@ -505,29 +317,8 @@ pub async fn episodes(param: EmbyEpisodesParam, state: &tauri::State<'_, AppStat
     if let Some(start_index) = param.start_index { url.query_pairs_mut().append_pair("StartIndex", &start_index.to_string()); };
     if let Some(limit) = param.limit { url.query_pairs_mut().append_pair("Limit", &limit.to_string()); };
     if let Some(start_item_id) = param.start_item_id { url.query_pairs_mut().append_pair("StartItemId", &start_item_id.to_string()); };
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .get(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("季下的剧列表 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("季下的剧列表 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("episodes", "季下的剧列表")).await
 }
 
 pub async fn playback_info(param: EmbyPlaybackInfoParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -535,7 +326,6 @@ pub async fn playback_info(param: EmbyPlaybackInfoParam, state: &tauri::State<'_
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let is_playback = global_config_mapper::get_cache("play_param_IsPlayback", state).await;
     let url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Items/{}/PlaybackInfo", param.item_id)))?;
     let body = serde_json::json!({
@@ -560,31 +350,11 @@ pub async fn playback_info(param: EmbyPlaybackInfoParam, state: &tauri::State<'_
                 ]
             }
         }).to_string();
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_str("application/json; charset=UTF-8").unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .post(url)
-        .headers(headers)
-        .body(body.clone());
-    let builder_print = format!("{:?} {}", &builder, body);
-    let response = builder.send().await;
-    tracing::debug!("播放流媒体详情 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("播放流媒体详情 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(
+        state, &emby_server, RequestMethod::Post(body), url, headers,
+        ("playback_info", "播放流媒体详情"),
+    ).await
 }
 
 #[derive(Serialize, Deserialize)]
@@ -601,7 +371,6 @@ pub async fn playing(param: EmbyPlayingParam, state: &tauri::State<'_, AppState>
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), "Sessions/Playing"))?;
     url.query_pairs_mut()
         .append_pair("ItemId", &param.item_id)
@@ -616,31 +385,11 @@ pub async fn playing(param: EmbyPlayingParam, state: &tauri::State<'_, AppState>
             "PlaySessionId": param.play_session_id,
             "PositionTicks": param.position_ticks,
         }).to_string();
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_str("application/json; charset=UTF-8").unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .post(url)
-        .headers(headers)
-        .body(body.clone());
-    let builder_print = format!("{:?} {}", &builder, body);
-    let response = builder.send().await;
-    tracing::debug!("开始播放 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("开始播放 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(
+        state, &emby_server, RequestMethod::Post(body), url, headers,
+        ("playing", "开始播放"),
+    ).await
 }
 
 #[derive(Serialize, Deserialize)]
@@ -657,7 +406,6 @@ pub async fn playing_progress(param: EmbyPlayingProgressParam, state: &tauri::St
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), "Sessions/Playing/Progress"))?;
     url.query_pairs_mut()
         .append_pair("ItemId", &param.item_id)
@@ -672,31 +420,11 @@ pub async fn playing_progress(param: EmbyPlayingProgressParam, state: &tauri::St
             "PlaySessionId": param.play_session_id,
             "PositionTicks": param.position_ticks,
         }).to_string();
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_str("application/json; charset=UTF-8").unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .post(url)
-        .headers(headers)
-        .body(body.clone());
-    let builder_print = format!("{:?} {}", &builder, body);
-    let response = builder.send().await;
-    tracing::debug!("播放进度 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("播放进度 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(
+        state, &emby_server, RequestMethod::Post(body), url, headers,
+        ("playing_progress", "播放进度"),
+    ).await
 }
 
 #[derive(Serialize, Deserialize)]
@@ -713,7 +441,6 @@ pub async fn playing_stopped(param: EmbyPlayingStoppedParam, state: &tauri::Stat
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), "Sessions/Playing/Stopped"))?;
     url.query_pairs_mut()
         .append_pair("ItemId", &param.item_id)
@@ -728,31 +455,11 @@ pub async fn playing_stopped(param: EmbyPlayingStoppedParam, state: &tauri::Stat
             "PlaySessionId": param.play_session_id,
             "PositionTicks": param.position_ticks,
         }).to_string();
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_str("application/json; charset=UTF-8").unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .post(url)
-        .headers(headers)
-        .body(body.clone());
-    let builder_print = format!("{:?} {}", &builder, body);
-    let response = builder.send().await;
-    tracing::debug!("播放停止 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("播放停止 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(
+        state, &emby_server, RequestMethod::Post(body), url, headers,
+        ("playing_stopped", "播放停止"),
+    ).await
 }
 
 pub async fn star(param: EmbyStarParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -760,33 +467,12 @@ pub async fn star(param: EmbyStarParam, state: &tauri::State<'_, AppState>) -> a
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Users/{}/FavoriteItems/{}", emby_server.user_id.clone().unwrap(), param.item_id)))?;
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_str("application/json; charset=UTF-8").unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .post(url)
-        .headers(headers)
-        .body(serde_json::json!({}).to_string());
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("收藏 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("收藏 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(
+        state, &emby_server, RequestMethod::Post("{}".into()), url, headers,
+        ("star", "收藏"),
+    ).await
 }
 
 pub async fn unstar(param: EmbyUnstarParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -794,31 +480,9 @@ pub async fn unstar(param: EmbyUnstarParam, state: &tauri::State<'_, AppState>) 
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Users/{}/FavoriteItems/{}", emby_server.user_id.clone().unwrap(), param.item_id)))?;
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .delete(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("取消收藏 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("取消收藏 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(state, &emby_server, RequestMethod::Delete, url, headers, ("unstar", "取消收藏")).await
 }
 
 pub async fn played(param: EmbyPlayedParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -826,33 +490,12 @@ pub async fn played(param: EmbyPlayedParam, state: &tauri::State<'_, AppState>) 
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Users/{}/PlayedItems/{}", emby_server.user_id.clone().unwrap(), param.item_id)))?;
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_str("application/json; charset=UTF-8").unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .post(url)
-        .headers(headers)
-        .body(serde_json::json!({}).to_string());
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("标记已播放 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("标记已播放 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(
+        state, &emby_server, RequestMethod::Post("{}".into()), url, headers,
+        ("played", "标记已播放"),
+    ).await
 }
 
 pub async fn unplayed(param: EmbyUnplayedParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -860,31 +503,9 @@ pub async fn unplayed(param: EmbyUnplayedParam, state: &tauri::State<'_, AppStat
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Users/{}/PlayedItems/{}", emby_server.user_id.clone().unwrap(), param.item_id)))?;
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .delete(url)
-        .headers(headers);
-    let builder_print = format!("{:?}", &builder);
-    let response = builder.send().await;
-    tracing::debug!("取消已播放 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("取消已播放 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(state, &emby_server, RequestMethod::Delete, url, headers, ("unplayed", "取消已播放")).await
 }
 
 pub async fn hide_from_resume(param: EmbyHideFromResumeParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -892,36 +513,15 @@ pub async fn hide_from_resume(param: EmbyHideFromResumeParam, state: &tauri::Sta
         Some(emby_server) => emby_server,
         None => return Err(anyhow::anyhow!("emby_server not found")),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, state).await;
     let url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), &format!("Users/{}/Items/{}/HideFromResume", emby_server.user_id.clone().unwrap(), param.item_id)))?;
     let body = serde_json::json!({
             "Hide": param.hide,
         }).to_string();
-    let mut headers = HeaderMap::new();
-    headers.insert(reqwest::header::USER_AGENT, HeaderValue::from_str(emby_server.user_agent.as_ref().unwrap()).unwrap());
-    // headers.insert(reqwest::header::REFERER, HeaderValue::from_str(emby_server.base_url.as_ref().unwrap()).unwrap());
-    headers.insert(reqwest::header::CONTENT_TYPE, HeaderValue::from_str("application/json; charset=UTF-8").unwrap());
-    headers.insert(HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
-
-    let client = http_pool::get_api_http_client(proxy_url, state).await?;
-    let builder = client
-        .post(url)
-        .headers(headers)
-        .body(body.clone());
-    let builder_print = format!("{:?} {}", &builder, body);
-    let response = builder.send().await;
-    tracing::debug!("隐藏观看记录 request {} response {:?}", builder_print, &response);
-    let response = response?;
-    if !response.status().is_success() {
-        return Err(anyhow::anyhow!("{}", response.status()));
-    }
-    let text = response.text().await?;
-    tracing::debug!("隐藏观看记录 response text {}", text);
-    Ok(text)
+    let headers = emby_request_headers(&emby_server);
+    send_emby_request(
+        state, &emby_server, RequestMethod::Post(body), url, headers,
+        ("hide_from_resume", "隐藏观看记录"),
+    ).await
 }
 
 #[derive(Serialize, Deserialize)]

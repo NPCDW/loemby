@@ -371,13 +371,7 @@ async fn playback_process(mut playback_process_param: PlaybackProcessParam) -> a
             tokio::spawn(async move {
                 async fn download_subtitle_file(subtitle_url: String, cache_file_path: PathBuf, play_proxy_url: Option<String>, emby_server: EmbyServer, app_state: tauri::State<'_, AppState>, cache_file_tmp_path: PathBuf) -> anyhow::Result<()> {
                     let client = http_pool::get_image_http_client(play_proxy_url.clone(), &app_state).await?;
-                    let mut headers = reqwest::header::HeaderMap::new();
-                    headers.insert(axum::http::header::USER_AGENT, reqwest::header::HeaderValue::from_str(&emby_server.user_agent.clone().unwrap()).unwrap());
-                    headers.insert(axum::http::HeaderName::from_str("X-Emby-Token").unwrap(), reqwest::header::HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-                    headers.insert("X-Emby-Client", reqwest::header::HeaderValue::from_str(&emby_server.client.clone().unwrap()).unwrap());
-                    headers.insert("X-Emby-Device-Name", reqwest::header::HeaderValue::from_str(&emby_server.device.clone().unwrap()).unwrap());
-                    headers.insert("X-Emby-Device-Id", reqwest::header::HeaderValue::from_str(&emby_server.device_id.clone().unwrap()).unwrap());
-                    headers.insert("X-Emby-Client-Version", reqwest::header::HeaderValue::from_str(&emby_server.client_version.clone().unwrap()).unwrap());
+                    let headers = emby_http_svc::emby_request_headers(&emby_server);
                     let builder = client
                         .get(subtitle_url.clone())
                         .headers(headers);

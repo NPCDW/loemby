@@ -1,4 +1,4 @@
-use std::{collections::HashMap, net::SocketAddr, str::FromStr, sync::Arc};
+use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 
 use axum::{Router, extract::{Path, Query, State}, http::HeaderValue, response::IntoResponse, routing::get};
 use serde::{Deserialize, Serialize};
@@ -190,21 +190,15 @@ async fn stream(headers: axum::http::HeaderMap, State(axum_app_state): State<Arc
             axum::body::Body::new("emby_server 不存在".to_string())
         ).into_response(),
     };
-    let proxy_url = proxy_server_mapper::get_play_proxy_url(emby_server.play_proxy_id, &app_state).await;
+    let proxy_url = proxy_server_mapper::get_play_proxy_url(emby_server.play_proxy_id.clone(), &app_state).await;
     let client = http_pool::get_stream_http_client(proxy_url, &app_state).await.unwrap();
-    let mut request_headers = axum::http::HeaderMap::new();
+    let mut request_headers = emby_http_svc::emby_request_headers(&emby_server);
     if let Some(range) = headers.get(axum::http::header::RANGE) {
         request_headers.insert(axum::http::header::RANGE, range.clone());
     }
     request_headers.insert("icy-metadata", HeaderValue::from_str("1").unwrap());
     request_headers.insert(axum::http::header::ACCEPT, HeaderValue::from_str("*/*").unwrap());
     request_headers.insert(axum::http::header::ACCEPT_ENCODING, HeaderValue::from_str("deflate, gzip, br, zstd").unwrap());
-    request_headers.insert(axum::http::header::USER_AGENT, emby_server.user_agent.as_ref().unwrap().parse().unwrap());
-    request_headers.insert(axum::http::HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
     let mut url = request.stream_url.clone();
     // 若配置了反代服务器，链接指向原始地址时需要拼接反代服务器前缀
     let reverse_proxy_url = reverse_proxy_server_mapper::get_reverse_proxy_url(emby_server.reverse_proxy_id.clone(), &app_state).await;
@@ -433,7 +427,7 @@ async fn subtitle(headers: axum::http::HeaderMap, State(axum_app_state): State<A
 
     // 若配置了反代服务器，链接指向原始地址时需要拼接反代服务器前缀
     url = reverse_proxy_server_mapper::resolve_reverse_url(&url, emby_server.reverse_proxy_id.clone(), &app_state).await;
-    let proxy_url = proxy_server_mapper::get_play_proxy_url(emby_server.play_proxy_id, &app_state).await;
+    let proxy_url = proxy_server_mapper::get_play_proxy_url(emby_server.play_proxy_id.clone(), &app_state).await;
     let client = match http_pool::get_image_http_client(proxy_url, &app_state).await {
         Ok(client) => client,
         Err(err) => return (
@@ -442,14 +436,7 @@ async fn subtitle(headers: axum::http::HeaderMap, State(axum_app_state): State<A
             axum::body::Body::new(format!("http连接池获取失败 {}", err))
         ).into_response(),
     };
-    let mut request_headers = axum::http::HeaderMap::new();
-    request_headers.insert(axum::http::header::USER_AGENT, emby_server.user_agent.as_ref().unwrap().parse().unwrap());
-    // request_headers.insert(axum::http::header::REFERER, url.clone().parse().unwrap());
-    request_headers.insert(axum::http::HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
+    let request_headers = emby_http_svc::emby_request_headers(&emby_server);
     let res = client
         .get(url)
         .headers(request_headers.clone())
@@ -492,8 +479,7 @@ async fn image_emby(State(axum_app_state): State<Arc<RwLock<Option<AxumAppState>
             axum::body::Body::new(format!("emby_server not found"))
         ).into_response(),
     };
-    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id, &state).await;
-    let user_agent = emby_server.user_agent.unwrap();
+    let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id.clone(), &state).await;
     let image_url = match emby_http_svc::get_image_url(&param.emby_server_id, &param.item_id, &param.image_type, &state).await {
         Ok(url) => url,
         Err(_) => return (
@@ -506,13 +492,7 @@ async fn image_emby(State(axum_app_state): State<Arc<RwLock<Option<AxumAppState>
     let cache_key = format!("image/{}/{}/{}.png", param.emby_server_id, param.image_type, cache_key);
     let image_url = reverse_proxy_server_mapper::resolve_reverse_url(&image_url, emby_server.reverse_proxy_id.clone(), &state).await;
     
-    image(axum_app_state, ImageParam {
-        token: emby_server.auth_token.clone(),
-        proxy_url: proxy_url,
-        user_agent: user_agent,
-        image_url: image_url,
-        cache_key: cache_key
-    }).await
+    image(axum_app_state, ImageParam { proxy_url, image_url, cache_key }, Some(&emby_server)).await
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -526,31 +506,22 @@ async fn image_icon(State(axum_app_state): State<Arc<RwLock<Option<AxumAppState>
     let state = axum_app_state.app.state::<AppState>().clone();
     let app_proxy_id = global_config_mapper::get_cache("app_proxy_id", &state).await;
     let proxy_url = proxy_server_mapper::get_app_proxy_url(app_proxy_id, &state).await;
-    let user_agent = format!("loemby/{}", env!("CARGO_PKG_VERSION"));
     let app_reverse_proxy_id = global_config_mapper::get_cache("app_reverse_proxy_id", &state).await;
     let cache_key = sha256::digest(&param.image_url);
     let cache_key = format!("icon/{}.png", cache_key);
     let image_url = reverse_proxy_server_mapper::resolve_reverse_url(&param.image_url, app_reverse_proxy_id, &state).await;
 
-    image(axum_app_state, ImageParam {
-        token: None,
-        proxy_url: proxy_url,
-        user_agent: user_agent,
-        image_url: image_url,
-        cache_key: cache_key
-    }).await
+    image(axum_app_state, ImageParam { proxy_url, image_url, cache_key }, None).await
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ImageParam {
-    pub token: Option<String>,
     pub proxy_url: Option<String>,
-    pub user_agent: String,
     pub image_url: String,
     pub cache_key: String,
 }
 
-async fn image(axum_app_state: AxumAppState, param: ImageParam) -> axum::response::Response {
+async fn image(axum_app_state: AxumAppState, param: ImageParam, emby_server: Option<&emby_server_mapper::EmbyServer>) -> axum::response::Response {
     tracing::debug!("image: {:?}", param);
     let state = axum_app_state.app.state::<AppState>().clone();
     let disabled_image_cache = global_config_mapper::get_cache("disabled_image_cache", &state).await.unwrap_or("off".to_string()) == "on";
@@ -582,12 +553,13 @@ async fn image(axum_app_state: AxumAppState, param: ImageParam) -> axum::respons
             axum::body::Body::new(format!("http连接池获取失败 {}", err))
         ).into_response(),
     };
-    let mut request_headers = axum::http::HeaderMap::new();
-    request_headers.insert(axum::http::header::USER_AGENT, param.user_agent.clone().parse().unwrap());
-    // request_headers.insert(axum::http::header::REFERER, param.image_url.clone().parse().unwrap());
-    if let Some(token) = param.token.as_ref() {
-        request_headers.insert(axum::http::HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(token).unwrap());
-    }
+    let request_headers = if let Some(emby_server) = emby_server {
+        emby_http_svc::emby_request_headers(emby_server)
+    } else {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(axum::http::header::USER_AGENT, HeaderValue::from_static(concat!("loemby/", env!("CARGO_PKG_VERSION"))));
+        headers
+    };
     let res = client
         .get(param.image_url.clone())
         .headers(request_headers.clone())
