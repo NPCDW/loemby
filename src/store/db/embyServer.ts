@@ -42,6 +42,8 @@ export const useEmbyServer = defineStore('embyServer', () => {
     return { getEmbyServer, delEmbyServer, addEmbyServer, updateEmbyServer, listAllEmbyServer, updateOrder, deferOrder, listenEmbyServerChange }
 })
 
+export type EmbyServerType = 'Emby' | 'Jellyfin' | 'Jellyfin12'
+
 export interface EmbyServer {
     id?: string,
     create_time?: string,
@@ -52,6 +54,7 @@ export interface EmbyServer {
 
     server_name?: string,
     server_id?: string,
+    server_type?: EmbyServerType | null,
     auth_token?: string,
     user_id?: string,
 

@@ -251,9 +251,9 @@
                             <span class="eps-card-title-count">{{ currentEpisodes.Chapters.length }}</span>
                         </div>
                         <div class="eps-tags-wrap">
-                            <el-tag v-for="chapter in currentEpisodes.Chapters" @click="call_player(currentEpisodes.Id, chapter.StartPositionTicks)" class="eps-chapter-tag" disable-transitions>
-                                <span class="eps-chapter-index">{{ chapter.ChapterIndex }}</span>
-                                <span class="eps-chapter-type">{{ chapter.MarkerType }}</span>
+                            <el-tag v-for="(chapter, index) in currentEpisodes.Chapters" @click="call_player(currentEpisodes.Id, chapter.StartPositionTicks)" class="eps-chapter-tag" disable-transitions>
+                                <span class="eps-chapter-index">{{ chapter.ChapterIndex ?? index + 1 }}</span>
+                                <span v-if="chapter.MarkerType" class="eps-chapter-type">{{ chapter.MarkerType }}</span>
                                 <span class="eps-chapter-time">{{ secondsToHMS2(chapter.StartPositionTicks / 1000_0000) }}</span>
                                 <span class="eps-chapter-name">{{ chapter.Name }}</span>
                             </el-tag>
@@ -398,7 +398,7 @@ function handleMediaSources(mediaSources: MediaSource[]) {
 }
 
 function playbackVersionChange(versionId: number, firstTime: boolean = false) {
-    let currentMediaSources = currentEpisodes.value!.MediaSources!.find(mediaSource => mediaSource.Id == versionOptions.value[versionId - 1].mediaSourceId)
+    let currentMediaSources = currentEpisodes.value?.MediaSources?.[versionId - 1]
     if (!currentMediaSources) {
         return
     }
@@ -421,7 +421,7 @@ function playbackVersionChange(versionId: number, firstTime: boolean = false) {
     let audioIndex = 0
     let subtitleIndex = 0
     let subtitleScore = 0
-    for (let mediaStream of currentMediaSources.MediaStreams) {
+    for (let mediaStream of currentMediaSources.MediaStreams ?? []) {
         if (mediaStream.Type == 'Video') {
             videoIndex++
             videoOptions.value.push({

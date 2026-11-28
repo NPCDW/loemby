@@ -165,6 +165,26 @@ fn remove_hop_by_hop_headers(headers: &mut axum::http::HeaderMap) {
     }
 }
 
+fn is_server_media_target(base: &str, target: &str, reverse_proxy: Option<&str>) -> bool {
+    let target = reverse_proxy
+        .and_then(|prefix| target.strip_prefix(prefix.trim().trim_end_matches('/')))
+        .and_then(|suffix| suffix.strip_prefix('/'))
+        .filter(|suffix| suffix.starts_with("http://") || suffix.starts_with("https://"))
+        .unwrap_or(target);
+    emby_http_svc::same_media_origin(base, target)
+}
+
+#[cfg(test)]
+#[test]
+fn media_auth_stays_on_the_configured_server_behind_a_proxy() {
+    let base = "https://media.example/prefix";
+    let proxy = Some("https://proxy.example/gateway/");
+    assert!(is_server_media_target(base, "https://media.example/prefix/Videos/id/stream", proxy));
+    assert!(is_server_media_target(base, "https://proxy.example/gateway/https://media.example/prefix/Videos/id/stream", proxy));
+    assert!(!is_server_media_target(base, "https://proxy.example/gateway/https://cdn.example/stream", proxy));
+    assert!(!is_server_media_target(base, "https://proxy.example/other/stream", proxy));
+}
+
 async fn stream(headers: axum::http::HeaderMap, State(axum_app_state): State<Arc<RwLock<Option<AxumAppState>>>>, Path((types, id)): Path<(String, String)>) -> axum::response::Response {
     tracing::debug!("stream: {} {} {:?}", types, id, headers);
     let axum_app_state = axum_app_state.read().await.clone().unwrap();
@@ -190,7 +210,7 @@ async fn stream(headers: axum::http::HeaderMap, State(axum_app_state): State<Arc
             axum::body::Body::new("emby_server 不存在".to_string())
         ).into_response(),
     };
-    let proxy_url = proxy_server_mapper::get_play_proxy_url(emby_server.play_proxy_id, &app_state).await;
+    let proxy_url = proxy_server_mapper::get_play_proxy_url(emby_server.play_proxy_id.clone(), &app_state).await;
     let client = http_pool::get_stream_http_client(proxy_url, &app_state).await.unwrap();
     let mut request_headers = axum::http::HeaderMap::new();
     if let Some(range) = headers.get(axum::http::header::RANGE) {
@@ -199,16 +219,23 @@ async fn stream(headers: axum::http::HeaderMap, State(axum_app_state): State<Arc
     request_headers.insert("icy-metadata", HeaderValue::from_str("1").unwrap());
     request_headers.insert(axum::http::header::ACCEPT, HeaderValue::from_str("*/*").unwrap());
     request_headers.insert(axum::http::header::ACCEPT_ENCODING, HeaderValue::from_str("deflate, gzip, br, zstd").unwrap());
-    request_headers.insert(axum::http::header::USER_AGENT, emby_server.user_agent.as_ref().unwrap().parse().unwrap());
-    request_headers.insert(axum::http::HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
     let mut url = request.stream_url.clone();
-    // 若配置了反代服务器，链接指向原始地址时需要拼接反代服务器前缀
     let reverse_proxy_url = reverse_proxy_server_mapper::get_reverse_proxy_url(emby_server.reverse_proxy_id.clone(), &app_state).await;
-    url = reverse_proxy_server_mapper::apply_reverse_proxy_url(&url, reverse_proxy_url.as_deref());
+    let trusted_target = |url: &str| emby_server.base_url.as_deref()
+        .is_some_and(|base| is_server_media_target(base, url, reverse_proxy_url.as_deref()));
+    let is_trusted = trusted_target(&url);
+    if is_trusted {
+        let headers = match emby_http_svc::auth_headers(&emby_server, false) {
+            Ok(headers) => headers,
+            Err(err) => return (axum::http::StatusCode::SERVICE_UNAVAILABLE, err.to_string()).into_response(),
+        };
+        request_headers.extend(headers);
+    } else if let Some(user_agent) = emby_server.user_agent.as_deref().and_then(|agent| agent.parse::<HeaderValue>().ok()) {
+        request_headers.insert(axum::http::header::USER_AGENT, user_agent);
+    }
+    if !request.jellyfin12 || is_trusted {
+        url = reverse_proxy_server_mapper::apply_reverse_proxy_url(&url, reverse_proxy_url.as_deref());
+    }
     // 处理错误和手动重定向
     let mut redirect_count = 0u8;
     let response = loop {
@@ -227,7 +254,7 @@ async fn stream(headers: axum::http::HeaderMap, State(axum_app_state): State<Arc
             ).into_response();
         }
         let res = client
-            .get(url)
+            .get(&url)
             .headers(request_headers.clone())
             .send()
             .await;
@@ -271,7 +298,20 @@ async fn stream(headers: axum::http::HeaderMap, State(axum_app_state): State<Arc
                         tracing::debug!("stream: {} {} {:?} 手动重定向到 {:?}", types, &id, request, location);
                         // /cdn?path=/mnt/files/nfs-files/resources\xe7\x94\xb5\xe8\xa7\x86\xe5\x89\xa7/\xe6\xac\xa7\xe7\xbe\x8e\xe5\x89\xa7/\xe6\x98\xaf\xef\xbc\x8c\xe9\xa6\x96\xe7\x9b\xb8 (1986)/Season 1/\xe6\x98\xaf\xef\xbc\x8c\xe9\xa6\x96\xe7\x9b\xb8 - S01E04 - \xe7\xac\xac 4 \xe9\x9b\x86.mp4
                         // 如果使用 location.to_str() 这个方法会报错，所以可能是因为这个原因所以没有自动重定向
-                        url = String::from_utf8_lossy(location.as_bytes()).to_string();
+                        let location = String::from_utf8_lossy(location.as_bytes());
+                        let target = if request.jellyfin12 {
+                            match response.url().join(&location) {
+                                Ok(url) => String::from(url),
+                                Err(err) => return (axum::http::StatusCode::BAD_GATEWAY, err.to_string()).into_response(),
+                            }
+                        } else {
+                            location.into_owned()
+                        };
+                        if !emby_http_svc::same_media_origin(&url, &target) || !trusted_target(&target) {
+                            request_headers.remove(axum::http::header::AUTHORIZATION);
+                            request_headers.remove("x-emby-token");
+                        }
+                        url = target;
                         redirect_count += 1;
                     },
                 }
@@ -350,6 +390,7 @@ async fn stream(headers: axum::http::HeaderMap, State(axum_app_state): State<Arc
                 request_guard.insert(uuid.clone(), AxumAppStateEmbyStreamRequest {
                     stream_url: link.to_string(),
                     emby_server_id: emby_server.id.clone().unwrap(),
+                    jellyfin12: request.jellyfin12,
                 });
                 let local_url = format!("http://127.0.0.1:{}/stream/m3u8/{}", axum_app_state.port, uuid);
                 res = res.replace(link, &local_url);
@@ -365,6 +406,7 @@ async fn stream(headers: axum::http::HeaderMap, State(axum_app_state): State<Arc
                     // 播放列表本身可能已通过反代访问，避免重复拼接反代前缀
                     stream_url: link,
                     emby_server_id: emby_server.id.clone().unwrap(),
+                    jellyfin12: request.jellyfin12,
                 });
                 res = format!("http://127.0.0.1:{}/stream/m3u8/{}", axum_app_state.port, uuid);
             }
@@ -433,8 +475,8 @@ async fn subtitle(headers: axum::http::HeaderMap, State(axum_app_state): State<A
 
     // 若配置了反代服务器，链接指向原始地址时需要拼接反代服务器前缀
     url = reverse_proxy_server_mapper::resolve_reverse_url(&url, emby_server.reverse_proxy_id.clone(), &app_state).await;
-    let proxy_url = proxy_server_mapper::get_play_proxy_url(emby_server.play_proxy_id, &app_state).await;
-    let client = match http_pool::get_image_http_client(proxy_url, &app_state).await {
+    let proxy_url = proxy_server_mapper::get_play_proxy_url(emby_server.play_proxy_id.clone(), &app_state).await;
+    let client = match http_pool::get_emby_api_http_client(proxy_url, &app_state).await {
         Ok(client) => client,
         Err(err) => return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
@@ -442,14 +484,10 @@ async fn subtitle(headers: axum::http::HeaderMap, State(axum_app_state): State<A
             axum::body::Body::new(format!("http连接池获取失败 {}", err))
         ).into_response(),
     };
-    let mut request_headers = axum::http::HeaderMap::new();
-    request_headers.insert(axum::http::header::USER_AGENT, emby_server.user_agent.as_ref().unwrap().parse().unwrap());
-    // request_headers.insert(axum::http::header::REFERER, url.clone().parse().unwrap());
-    request_headers.insert(axum::http::HeaderName::from_str("X-Emby-Token").unwrap(), HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Client", HeaderValue::from_str(emby_server.client.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Device-Name", HeaderValue::from_str(emby_server.device.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Device-Id", HeaderValue::from_str(emby_server.device_id.as_ref().unwrap()).unwrap());
-    request_headers.insert("X-Emby-Client-Version", HeaderValue::from_str(emby_server.client_version.as_ref().unwrap()).unwrap());
+    let request_headers = match emby_http_svc::auth_headers(&emby_server, false) {
+        Ok(headers) => headers,
+        Err(err) => return (axum::http::StatusCode::SERVICE_UNAVAILABLE, err.to_string()).into_response(),
+    };
     let res = client
         .get(url)
         .headers(request_headers.clone())
@@ -661,6 +699,7 @@ pub struct MediaPlaylistParam {
 
 #[derive(Clone, Debug)]
 pub struct AxumAppStateEmbyStreamRequest {
+    pub jellyfin12: bool,
     pub stream_url: String,
     pub emby_server_id: String,
 }

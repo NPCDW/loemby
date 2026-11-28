@@ -14,13 +14,14 @@
 import { ElMessage } from 'element-plus'
 import { parsePastedEmbyAddress, type EmbyAddress } from '../util/emby_address'
 
+const {defaultPath} = defineProps<{defaultPath?: string}>()
 const address = defineModel<EmbyAddress>({ required: true })
 
 function pasteAddress(event: ClipboardEvent) {
     const text = event.clipboardData?.getData('text/plain')
     if (!text?.trim()) return
 
-    const parsed = parsePastedEmbyAddress(text, address.value.protocol)
+    const parsed = parsePastedEmbyAddress(text, address.value.protocol, defaultPath)
     if (!parsed) {
         ElMessage.error('请输入有效的 HTTP 或 HTTPS 地址')
         return

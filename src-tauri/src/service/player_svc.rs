@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, sync::RwLock};
 use tokio_stream::StreamExt;
 
-use crate::{config::{app_state::{AppState, TauriNotify}, http_pool}, controller::{emby_http_ctl::{EmbyEpisodesParam, EmbyItemsParam, EmbyPlaybackInfoParam}, invoke_ctl::PlayVideoParam}, mapper::{emby_server_mapper::{self, EmbyServer}, global_config_mapper::{self, GlobalConfig}, play_history_mapper::{self, PlayHistory}, proxy_server_mapper, reverse_proxy_server_mapper}, service::{axum_svc::{AxumAppState, AxumAppStateEmbyStreamRequest, MediaPlaylistParam}, emby_http_svc::{self, EmbyGetAudioStreamUrlParam, EmbyGetDirectStreamUrlParam, EmbyGetSubtitleStreamUrlParam, EmbyGetVideoStreamUrlParam, EmbyPageList, EmbyPlayingParam, EmbyPlayingProgressParam, EmbyPlayingStoppedParam, EpisodeItem, MediaSource, PlaybackInfo, SeriesItem}, simkl_http_svc, trakt_http_svc::{self, TraktScrobbleParam}, yamtrack_http_svc::{self, YamTrackParam}}, util::{file_util, media_source_util}};
+use crate::{config::{app_state::{AppState, TauriNotify}, http_pool}, controller::{emby_http_ctl::{EmbyEpisodesParam, EmbyItemsParam, EmbyPlaybackInfoParam}, invoke_ctl::PlayVideoParam}, mapper::{emby_server_mapper::{self, EmbyServer}, global_config_mapper::{self, GlobalConfig}, play_history_mapper::{self, PlayHistory}, proxy_server_mapper, reverse_proxy_server_mapper}, service::{axum_svc::{AxumAppState, AxumAppStateEmbyStreamRequest, MediaPlaylistParam}, emby_http_svc::{self, EmbyGetAudioStreamUrlParam, EmbyGetDirectStreamUrlParam, EmbyGetSubtitleStreamUrlParam, EmbyGetVideoStreamUrlParam, EmbyPageList, EmbyPlayingParam, EpisodeItem, MediaSource, PlaybackInfo, SeriesItem}, simkl_http_svc, trakt_http_svc::{self, TraktScrobbleParam}, yamtrack_http_svc::{self, YamTrackParam}}, util::{file_util, media_source_util}};
 
 pub async fn call_player(body: PlayVideoParam, state: &tauri::State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<(), String> {
     let emby_server = match emby_server_mapper::get_cache(&body.emby_server_id, state).await {
@@ -77,7 +77,7 @@ pub async fn call_player(body: PlayVideoParam, state: &tauri::State<'_, AppState
         item_id: body.item_id.clone(),
     }, &state, true).await {
         Err(e) => return Err(format!("获取剧集信息失败: {}", e)),
-        Ok(episode) => serde_json::from_str::<EpisodeItem>(&episode).unwrap(),
+        Ok(episode) => serde_json::from_str::<EpisodeItem>(&episode).map_err(|e| format!("解析剧集信息失败: {}", e))?,
     };
 
     let mut episode_playlist = vec![];
@@ -85,7 +85,7 @@ pub async fn call_player(body: PlayVideoParam, state: &tauri::State<'_, AppState
         match emby_http_svc::episodes(EmbyEpisodesParam {
             emby_server_id: body.emby_server_id.clone(),
             series_id: series_id,
-            season_id: episode.season_id.unwrap(),
+            season_id: episode.season_id.unwrap_or_default(),
             start_item_id: None,
             start_index: None,
             limit: None,
@@ -93,7 +93,7 @@ pub async fn call_player(body: PlayVideoParam, state: &tauri::State<'_, AppState
         }, &state).await {
             Err(e) => return Err(e.to_string()),
             Ok(episodes) => {
-                let episodes = serde_json::from_str::<EmbyPageList<EpisodeItem>>(&episodes).unwrap();
+                let episodes = serde_json::from_str::<EmbyPageList<EpisodeItem>>(&episodes).map_err(|e| format!("解析剧集列表失败: {}", e))?;
                 for episode in episodes.items {
                     episode_playlist.push(episode);
                 }
@@ -207,7 +207,7 @@ pub async fn play_media(axum_app_state: &AxumAppState, id: &str, media_source_se
     let play_proxy_url = proxy_server_mapper::get_play_proxy_url(emby_server.play_proxy_id.clone(), &app_state).await;
 
     // 获取媒体信息
-    let playback_info = emby_http_svc::playback_info(EmbyPlaybackInfoParam {
+    let (playback_info, jellyfin12) = emby_http_svc::playback_info_with_profile(EmbyPlaybackInfoParam {
         emby_server_id: params.emby_server_id.clone(),
         item_id: params.item_id.clone(),
     }, &app_state).await?;
@@ -226,7 +226,7 @@ pub async fn play_media(axum_app_state: &AxumAppState, id: &str, media_source_se
             0
         }
     } else {
-        if params.select_policy == "manual" && playback_info.media_sources.len() >= params.version_select {
+        if params.select_policy == "manual" && params.version_select > 0 && playback_info.media_sources.len() >= params.version_select {
             params.version_select - 1
         } else {
             #[derive(Debug, Clone)]
@@ -261,14 +261,17 @@ pub async fn play_media(axum_app_state: &AxumAppState, id: &str, media_source_se
         }
     };
     let media_source = &playback_info.media_sources[media_source_index];
+    if jellyfin12 && media_source_index != 0 && media_source.id.is_empty() {
+        anyhow::bail!("Jellyfin 媒体源缺少 ID");
+    }
     // 选中媒体源的视频地址
     let support_direct_link = media_source.is_remote == Some(true) && media_source.path.is_some() && media_source.path.as_ref().ok_or(anyhow::anyhow!("路径解析错误"))?.contains("://") && !media_source_util::is_internal_url(&media_source.path.as_ref().unwrap());
     let mut video_url = if params.use_direct_link && support_direct_link {
         media_source.path.clone().unwrap()
-    } else if let Some(direct_stream_url) = media_source.direct_stream_url.clone() {
+    } else if let Some(direct_stream_url) = media_source.direct_stream_url.as_ref().filter(|_| !jellyfin12) {
         emby_http_svc::get_direct_stream_url(EmbyGetDirectStreamUrlParam {
             emby_server_id: params.emby_server_id.clone(),
-            direct_stream_url: direct_stream_url,
+            direct_stream_url: direct_stream_url.clone(),
         }, &app_state).await?
     } else {
         emby_http_svc::get_video_stream_url(EmbyGetVideoStreamUrlParam {
@@ -277,11 +280,12 @@ pub async fn play_media(axum_app_state: &AxumAppState, id: &str, media_source_se
             container: media_source.container.clone(),
             media_source_id: media_source.id.clone(),
             play_session_id: playback_info.play_session_id.clone(),
-        }, &app_state).await?
+        }, jellyfin12, &app_state).await?
     };
     let uuid = uuid::Uuid::new_v4().to_string();
     axum_app_state.request.write().await.insert(uuid.clone(), AxumAppStateEmbyStreamRequest {
         stream_url: video_url,
+        jellyfin12,
         emby_server_id: emby_server.id.clone().unwrap(),
     });
     video_url = format!("http://127.0.0.1:{}/stream/video/{}", &axum_app_state.port, &uuid);
@@ -313,6 +317,7 @@ pub async fn play_media(axum_app_state: &AxumAppState, id: &str, media_source_se
         file_duration: 0.0,
         start_time: chrono::Local::now().timestamp(),
         emby_server: emby_server,
+        jellyfin12,
         play_proxy_url,
         id: id.to_string(),
         media_source_select,
@@ -339,6 +344,7 @@ async fn playback_process(mut playback_process_param: PlaybackProcessParam) -> a
     let PlaybackProcessParam {
         ref params,
         ref media_source,
+        jellyfin12,
         ref app_handle,
         ref emby_server,
         ref play_proxy_url,
@@ -349,7 +355,7 @@ async fn playback_process(mut playback_process_param: PlaybackProcessParam) -> a
 
     // 缓存字幕，作用不止于此，播放前和播放后，获取到的媒体元数据信息不一致（主要是字幕的索引位置变化），导致字幕无法正常显示，所以这里缓存字幕
     for media_stream in &media_source.media_streams {
-        if media_stream.type_ == "Subtitle" && media_stream.is_external == Some(true) {
+        if !jellyfin12 && media_stream.type_ == "Subtitle" && media_stream.is_external == Some(true) {
             let subtitle_url = emby_http_svc::get_subtitle_stream_url(EmbyGetSubtitleStreamUrlParam {
                 emby_server_id: params.emby_server_id.clone(),
                 item_id: params.item_id.clone(),
@@ -370,14 +376,8 @@ async fn playback_process(mut playback_process_param: PlaybackProcessParam) -> a
             let (play_proxy_url, app_handle, emby_server) = (play_proxy_url.clone(), app_handle.clone(), emby_server.clone(),);
             tokio::spawn(async move {
                 async fn download_subtitle_file(subtitle_url: String, cache_file_path: PathBuf, play_proxy_url: Option<String>, emby_server: EmbyServer, app_state: tauri::State<'_, AppState>, cache_file_tmp_path: PathBuf) -> anyhow::Result<()> {
-                    let client = http_pool::get_image_http_client(play_proxy_url.clone(), &app_state).await?;
-                    let mut headers = reqwest::header::HeaderMap::new();
-                    headers.insert(axum::http::header::USER_AGENT, reqwest::header::HeaderValue::from_str(&emby_server.user_agent.clone().unwrap()).unwrap());
-                    headers.insert(axum::http::HeaderName::from_str("X-Emby-Token").unwrap(), reqwest::header::HeaderValue::from_str(&emby_server.auth_token.clone().unwrap()).unwrap());
-                    headers.insert("X-Emby-Client", reqwest::header::HeaderValue::from_str(&emby_server.client.clone().unwrap()).unwrap());
-                    headers.insert("X-Emby-Device-Name", reqwest::header::HeaderValue::from_str(&emby_server.device.clone().unwrap()).unwrap());
-                    headers.insert("X-Emby-Device-Id", reqwest::header::HeaderValue::from_str(&emby_server.device_id.clone().unwrap()).unwrap());
-                    headers.insert("X-Emby-Client-Version", reqwest::header::HeaderValue::from_str(&emby_server.client_version.clone().unwrap()).unwrap());
+                    let client = http_pool::get_emby_api_http_client(play_proxy_url, &app_state).await?;
+                    let headers = emby_http_svc::auth_headers(&emby_server, false)?;
                     let builder = client
                         .get(subtitle_url.clone())
                         .headers(headers);
@@ -575,6 +575,7 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
         app_handle,
         axum_app_state,
         emby_server,
+        jellyfin12,
         id,
         media_source_select,
         media_source_index,
@@ -683,10 +684,10 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
     
     // 添加外部音频和外部字幕
     for media_stream in &media_source.media_streams {
-        if media_stream.is_external != Some(true) {
+        if !jellyfin12 && media_stream.is_external != Some(true) {
             continue;
         }
-        if media_stream.type_ == "Audio" {
+        if media_stream.type_ == "Audio" && !jellyfin12 {
             let mut audio_url = emby_http_svc::get_audio_stream_url(EmbyGetAudioStreamUrlParam {
                 emby_server_id: params.emby_server_id.clone(),
                 item_id: params.item_id.clone(),
@@ -698,6 +699,7 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
             let uuid = uuid::Uuid::new_v4().to_string();
             axum_app_state.request.write().await.insert(uuid.clone(), AxumAppStateEmbyStreamRequest {
                 stream_url: audio_url,
+                jellyfin12: false,
                 emby_server_id: emby_server.id.clone().unwrap(),
             });
             audio_url = format!("http://127.0.0.1:{}/stream/audio/{}", &axum_app_state.port, &uuid);
@@ -706,21 +708,31 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
             sender.write().await.flush().await?;
             tracing::debug!("MPV IPC Command audio-add: {}", command);
         } else if media_stream.type_ == "Subtitle" {
-            let mut subtitle_url = emby_http_svc::get_subtitle_stream_url(EmbyGetSubtitleStreamUrlParam {
-                emby_server_id: params.emby_server_id.clone(),
-                item_id: params.item_id.clone(),
-                media_source_id: media_source.id.clone(),
-                media_source_item_id: media_source.item_id.clone(),
-                media_streams_codec: media_stream.codec.clone(),
-                media_streams_index: media_stream.index,
-                media_streams_is_external: true,
-            }, &app_state).await?;
+            let subtitle_url = if *jellyfin12 {
+                let base = emby_server.base_url.as_deref().unwrap();
+                let Some(url) = emby_http_svc::jellyfin_subtitle_url(base, &params.item_id, &media_source.id, media_stream)? else {
+                    continue;
+                };
+                url
+            } else {
+                emby_http_svc::get_subtitle_stream_url(EmbyGetSubtitleStreamUrlParam {
+                    emby_server_id: params.emby_server_id.clone(),
+                    item_id: params.item_id.clone(),
+                    media_source_id: media_source.id.clone(),
+                    media_source_item_id: media_source.item_id.clone(),
+                    media_streams_codec: media_stream.codec.clone(),
+                    media_streams_index: media_stream.index,
+                    media_streams_is_external: true,
+                }, &app_state).await?
+            };
             let uuid = uuid::Uuid::new_v4().to_string();
             axum_app_state.request.write().await.insert(uuid.clone(), AxumAppStateEmbyStreamRequest {
                 stream_url: subtitle_url,
+                jellyfin12: *jellyfin12,
                 emby_server_id: emby_server.id.clone().unwrap(),
             });
-            subtitle_url = format!("http://127.0.0.1:{}/subtitle/{}", &axum_app_state.port, &uuid);
+            let endpoint = if *jellyfin12 { "stream/subtitle" } else { "subtitle" };
+            let subtitle_url = format!("http://127.0.0.1:{}/{}/{}", &axum_app_state.port, endpoint, &uuid);
             let command = format!(r#"{{ "command": ["sub-add", "{}", "select", "{}"] }}{}"#, subtitle_url, media_stream.display_title.clone().unwrap_or("".to_string()), "\n");
             sender.write().await.write_all(command.as_bytes()).await?;
             sender.write().await.flush().await?;
@@ -758,6 +770,9 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
                 vid = video_index;
             }
         } else if media_stream.type_ == "Audio" {
+            if *jellyfin12 && media_stream.is_external == Some(true) {
+                continue;
+            }
             if media_stream.is_external != Some(true) {
                 track_titles.audio.push(media_stream.display_title.clone().unwrap_or("".to_string()));
             }
@@ -1004,6 +1019,7 @@ async fn save_playback_progress(playback_process_param: &PlaybackProcessParam, l
         file_duration,
         start_time,
         emby_server,
+        jellyfin12,
         play_info_init_finished,
         sender,
         ..
@@ -1016,7 +1032,7 @@ async fn save_playback_progress(playback_process_param: &PlaybackProcessParam, l
     let position_ticks = (last_record_position * Decimal::from_i64(1000_0000).unwrap()).to_u64().unwrap();
     let state = app_handle.state::<AppState>();
     if playback_status == PlayingProgressEnum::Playing {
-        emby_http_svc::playing_progress(EmbyPlayingProgressParam {
+        emby_http_svc::playing_progress(EmbyPlayingParam {
             emby_server_id: params.emby_server_id.clone(),
             item_id: params.item_id.clone(),
             media_source_id: media_source.id.clone(),
@@ -1024,6 +1040,23 @@ async fn save_playback_progress(playback_process_param: &PlaybackProcessParam, l
             position_ticks: position_ticks,
         }, &state).await?;
         return Ok(());
+    }
+
+    let report_stopped = || async {
+        let res = emby_http_svc::playing_stopped(EmbyPlayingParam {
+            emby_server_id: params.emby_server_id.clone(),
+            item_id: params.item_id.clone(),
+            media_source_id: media_source.id.clone(),
+            play_session_id: playback_info.play_session_id.clone(),
+            position_ticks: position_ticks,
+        }, &state).await;
+        if res.is_err() {
+            tracing::error!("调用Emby停止播放失败: {:?}", res.err());
+        }
+    };
+    // 先保存 Jellyfin 续播进度，不依赖本地历史或第三方同步的结果。
+    if *jellyfin12 {
+        report_stopped().await;
     }
 
     let played_duration = chrono::Local::now().timestamp() - start_time;
@@ -1137,16 +1170,8 @@ async fn save_playback_progress(playback_process_param: &PlaybackProcessParam, l
         }
     }
 
-    // Emby 播放停止
-    let res = emby_http_svc::playing_stopped(EmbyPlayingStoppedParam {
-        emby_server_id: params.emby_server_id.clone(),
-        item_id: params.item_id.clone(),
-        media_source_id: media_source.id.clone(),
-        play_session_id: playback_info.play_session_id.clone(),
-        position_ticks: position_ticks,
-    }, &app_handle.state::<AppState>()).await;
-    if res.is_err() {
-        tracing::error!("调用Emby停止播放失败: {:?}", res.err());
+    if !jellyfin12 {
+        report_stopped().await;
     }
 
     // 通知前端播放停止
@@ -1240,6 +1265,7 @@ struct PlaybackProcessParam {
     file_duration: f64,
     start_time: i64,
     emby_server: EmbyServer,
+    jellyfin12: bool,
     play_proxy_url: Option<String>,
     id: String,
     media_source_select: usize,

@@ -1,6 +1,10 @@
 # loemby
 
-一个简陋的 Emby 客户端（兼容 Jellyfin 12 以下）。
+一个简陋的 Emby 客户端，兼容旧版 Jellyfin，并适配 Jellyfin 12 的媒体库、mpv 直放和续播（依据 12.4.0 API）。
+
+新增服务器时选择 Emby 或 Jellyfin。Jellyfin 默认使用根路径 `/`，反代部署请填写实际的路径前缀；客户端会根据服务器信息识别 Jellyfin 12。
+
+Jellyfin 12 不支持在此客户端中隐藏“继续观看”条目，也不提供服务端转码或外挂音轨。
 
 当前支持 Windows 和 Linux 平台，理论上兼容 macOS，但尚未经过测试，不保证可用性。
 

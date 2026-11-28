@@ -35,16 +35,19 @@ export function parseEmbyAddress(value: string, defaultProtocol: EmbyProtocol = 
     }
 }
 
-export function parsePastedEmbyAddress(value: string, protocol: EmbyProtocol): EmbyAddress | undefined {
+export function parsePastedEmbyAddress(value: string, protocol: EmbyProtocol, defaultPath = DEFAULT_EMBY_PATH): EmbyAddress | undefined {
     const address = parseEmbyAddress(value, protocol)
-    if (address?.path === '/') address.path = DEFAULT_EMBY_PATH
+    const authorityAndPath = value.trim().replace(/^https?:\/\//i, '').split(/[?#]/, 1)[0]
+    if (address?.path === '/' && !authorityAndPath.includes('/')) {
+        address.path = defaultPath
+    }
     return address
 }
 
-export function formatEmbyAddress(address: EmbyAddress): string | undefined {
+export function formatEmbyAddress(address: EmbyAddress, defaultPath = DEFAULT_EMBY_PATH): string | undefined {
     const hostname = address.hostname.trim()
     const port = address.port.trim()
-    const path = address.path.trim() || DEFAULT_EMBY_PATH
+    const path = address.path.trim() || defaultPath
     if (!/^(?:\[[^\]]+\]|[^:/\s?#@\\]+)$/.test(hostname) || /[?#\\]/.test(path)) return
     if (port && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)) return
 

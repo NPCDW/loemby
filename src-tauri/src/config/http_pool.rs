@@ -5,8 +5,38 @@ use reqwest_middleware::ClientBuilder;
 use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
 
 pub async fn get_api_http_client(proxy_url: Option<String>, state: &tauri::State<'_, AppState>) -> anyhow::Result<reqwest_middleware::ClientWithMiddleware> {
+    api_http_client(proxy_url, false, state).await
+}
 
-    let proxy_key = proxy_url.clone().unwrap_or("no".to_string());
+pub async fn get_emby_api_http_client(proxy_url: Option<String>, state: &tauri::State<'_, AppState>) -> anyhow::Result<reqwest_middleware::ClientWithMiddleware> {
+    api_http_client(proxy_url, true, state).await
+}
+
+fn wrapped_upstream_origin(url: &url::Url) -> Option<url::Origin> {
+    let path = url.path();
+    let index = ["/http://", "/https://"].into_iter().filter_map(|prefix| path.find(prefix)).min()?;
+    Some(url::Url::parse(&path[index + 1..]).ok()?.origin())
+}
+
+fn emby_api_redirect(attempt: reqwest::redirect::Attempt<'_>) -> reqwest::redirect::Action {
+    if attempt.previous().len() >= 10 {
+        return attempt.error("too many redirects");
+    }
+    let next = attempt.url();
+    if attempt.previous().last().is_some_and(|previous| {
+        previous.origin() != next.origin() || wrapped_upstream_origin(previous) != wrapped_upstream_origin(next)
+    }) {
+        // reqwest 不会自动移除跨源重定向中的 X-Emby-Token。
+        return attempt.stop();
+    }
+    attempt.follow()
+}
+
+async fn api_http_client(proxy_url: Option<String>, emby: bool, state: &tauri::State<'_, AppState>) -> anyhow::Result<reqwest_middleware::ClientWithMiddleware> {
+    let mut proxy_key = proxy_url.clone().unwrap_or("no".to_string());
+    if emby {
+        proxy_key.insert_str(0, "emby:");
+    }
     let danger_accept_invalid_certs = global_config_mapper::get_cache("danger_accept_invalid_certs", state).await;
     // 必须 clone 否则在 read 未完成时 write 会锁住
     let reqwest_pool = state.api_reqwest_pool.read().await.clone();
@@ -20,6 +50,9 @@ pub async fn get_api_http_client(proxy_url: Option<String>, state: &tauri::State
             .pool_idle_timeout(tokio::time::Duration::from_secs(90))
             .read_timeout(tokio::time::Duration::from_secs(30))
             .connect_timeout(tokio::time::Duration::from_secs(30));
+        if emby {
+            client = client.redirect(reqwest::redirect::Policy::custom(emby_api_redirect));
+        }
         if let Some(proxy_url) = proxy_url {
             let proxy = reqwest::Proxy::all(&proxy_url);
             if proxy.is_err() {
@@ -106,4 +139,45 @@ pub async fn get_stream_http_client(proxy_url: Option<String>, state: &tauri::St
         client
     };
     anyhow::Ok(client)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn emby_credential_redirects_stay_on_the_same_upstream() {
+        use axum::{Router, http::{HeaderMap, Uri}, response::{IntoResponse, Redirect}, routing::get};
+
+        let router = Router::new().fallback(get(|uri: Uri, headers: HeaderMap| async move {
+            match uri.path() {
+                "/proxy/http://media.example/start" => Redirect::temporary("/proxy/http://media.example/finish").into_response(),
+                "/proxy/http://media.example/finish" => {
+                    assert_eq!(headers["x-emby-token"], "test-token");
+                    assert_eq!(headers["authorization"], r#"MediaBrowser Token="test-token""#);
+                    "ok".into_response()
+                },
+                "/proxy/http://media.example/redirect" => Redirect::temporary("/proxy/https://cdn.example/finish").into_response(),
+                "/external" => Redirect::temporary("http://localhost:1/elsewhere").into_response(),
+                _ => panic!("unexpected redirect target: {uri}"),
+            }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let client = reqwest::Client::builder().no_proxy()
+            .redirect(reqwest::redirect::Policy::custom(emby_api_redirect))
+            .timeout(tokio::time::Duration::from_secs(5)).build().unwrap();
+        for (path, status) in [
+            ("/proxy/http://media.example/start", reqwest::StatusCode::OK),
+            ("/proxy/http://media.example/redirect", reqwest::StatusCode::TEMPORARY_REDIRECT),
+            ("/external", reqwest::StatusCode::TEMPORARY_REDIRECT),
+        ] {
+            let response = client.get(format!("{base}{path}"))
+                .header("x-emby-token", "test-token")
+                .header("authorization", r#"MediaBrowser Token="test-token""#)
+                .send().await.unwrap();
+            assert_eq!(response.status(), status, "{path}");
+        }
+        server.abort();
+    }
 }

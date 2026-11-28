@@ -17,6 +17,7 @@ pub struct EmbyServer {
 
     pub server_name: Option<String>,
     pub server_id: Option<String>,
+    pub server_type: Option<String>,
     pub auth_token: Option<String>,
     pub user_id: Option<String>,
 
@@ -129,6 +130,7 @@ pub async fn create(
     let password = entity.password.clone();
     let server_name = entity.server_name.clone();
     let server_id = entity.server_id.clone();
+    let server_type = entity.server_type.clone();
     let auth_token = entity.auth_token.clone();
     let user_id = entity.user_id.clone();
     let client = entity.client.clone();
@@ -165,6 +167,9 @@ pub async fn create(
         }
         if entity.server_id.is_some() {
             separated.push("server_id");
+        }
+        if entity.server_type.is_some() {
+            separated.push("server_type");
         }
         if entity.auth_token.is_some() {
             separated.push("auth_token");
@@ -232,6 +237,9 @@ pub async fn create(
         }
         if server_id.is_some() {
             separated.push_bind(server_id.unwrap());
+        }
+        if server_type.is_some() {
+            separated.push_bind(server_type.unwrap());
         }
         if auth_token.is_some() {
             separated.push_bind(auth_token.unwrap());
@@ -301,6 +309,7 @@ pub async fn update_by_id(
     let password = entity.password.clone();
     let server_name = entity.server_name.clone();
     let server_id = entity.server_id.clone();
+    let server_type = entity.server_type.clone();
     let auth_token = entity.auth_token.clone();
     let user_id = entity.user_id.clone();
     let client = entity.client.clone();
@@ -341,6 +350,10 @@ pub async fn update_by_id(
         if server_id.is_some() {
             separated.push("server_id = ");
             separated.push_bind_unseparated(server_id.unwrap());
+        }
+        if server_type.is_some() {
+            separated.push("server_type = ");
+            separated.push_bind_unseparated(server_type.unwrap());
         }
         if auth_token.is_some() {
             separated.push("auth_token = ");

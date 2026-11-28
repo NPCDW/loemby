@@ -30,7 +30,7 @@ export const getResolutionFromMediaSources = (mediaSources?: MediaSource) => {
             mediaStreamsDisplayTitle = videoMediaStream.DisplayTitle ? videoMediaStream.DisplayTitle.toLowerCase() : ''
         }
     }
-    const mediaSourcesName = mediaStreamsDisplayTitle + ' ' + mediaSources.Name ? mediaSources.Name.toLowerCase() : ''
+    const mediaSourcesName = mediaStreamsDisplayTitle + ' ' + (mediaSources.Name?.toLowerCase() ?? '')
     if (mediaSourcesName.includes('8k') || mediaSourcesName.includes('4320p')) {
         return '8k'
     } else if (mediaSourcesName.includes('4k') || mediaSourcesName.includes('2160p')) {
@@ -100,7 +100,7 @@ export const getResolutionLevelFromMediaSources = (mediaSources?: MediaSource) =
             mediaStreamsDisplayTitle = videoMediaStream.DisplayTitle ? videoMediaStream.DisplayTitle.toLowerCase() : ''
         }
     }
-    const mediaSourcesName = mediaStreamsDisplayTitle + ' ' + mediaSources.Name ? mediaSources.Name.toLowerCase() : ''
+    const mediaSourcesName = mediaStreamsDisplayTitle + ' ' + (mediaSources.Name?.toLowerCase() ?? '')
     if (mediaSourcesName.includes('8k') || mediaSourcesName.includes('4320p')) {
         return 8
     } else if (mediaSourcesName.includes('4k') || mediaSourcesName.includes('2160p')) {
