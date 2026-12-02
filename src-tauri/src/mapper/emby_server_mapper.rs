@@ -17,6 +17,8 @@ pub struct EmbyServer {
 
     pub server_name: Option<String>,
     pub server_id: Option<String>,
+    pub server_type: Option<String>,
+    pub auto_hide_playback_history: Option<bool>,
     pub auth_token: Option<String>,
     pub user_id: Option<String>,
 
@@ -166,6 +168,12 @@ pub async fn create(
         if entity.server_id.is_some() {
             separated.push("server_id");
         }
+        if entity.server_type.is_some() {
+            separated.push("server_type");
+        }
+        if entity.auto_hide_playback_history.is_some() {
+            separated.push("auto_hide_playback_history");
+        }
         if entity.auth_token.is_some() {
             separated.push("auth_token");
         }
@@ -232,6 +240,12 @@ pub async fn create(
         }
         if server_id.is_some() {
             separated.push_bind(server_id.unwrap());
+        }
+        if let Some(server_type) = entity.server_type {
+            separated.push_bind(server_type);
+        }
+        if let Some(auto_hide_playback_history) = entity.auto_hide_playback_history {
+            separated.push_bind(auto_hide_playback_history);
         }
         if auth_token.is_some() {
             separated.push_bind(auth_token.unwrap());
@@ -341,6 +355,14 @@ pub async fn update_by_id(
         if server_id.is_some() {
             separated.push("server_id = ");
             separated.push_bind_unseparated(server_id.unwrap());
+        }
+        if let Some(server_type) = entity.server_type {
+            separated.push("server_type = ");
+            separated.push_bind_unseparated(server_type);
+        }
+        if let Some(auto_hide_playback_history) = entity.auto_hide_playback_history {
+            separated.push("auto_hide_playback_history = ");
+            separated.push_bind_unseparated(auto_hide_playback_history);
         }
         if auth_token.is_some() {
             separated.push("auth_token = ");

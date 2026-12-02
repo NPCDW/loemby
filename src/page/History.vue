@@ -71,7 +71,8 @@
                             <el-table-column prop="played_duration" label="播放时长" :formatter="played_duration_formatter" width="110" align="center" />
                             <el-table-column fixed="right" label="Pin" width="80" align="center">
                                 <template #default="scope">
-                                    <el-link class="pin-link" :underline="false" @click="pin(scope.row)" :title="scope.row.pinned == 1 ? '已置顶，点击切换为隐藏' : scope.row.pinned == -1 ? '已隐藏，点击取消标记' : '点击置顶'">
+                                    <el-link class="pin-link" :underline="false" @click="pin(scope.row, $event)" @dblclick="hideHistory(scope.row)"
+                                        :title="scope.row.pinned == -1 ? '已隐藏，单击取消隐藏' : scope.row.pinned == 1 ? '单击取消置顶，双击隐藏' : '单击置顶，双击隐藏'">
                                         <el-icon :size="16" v-if="scope.row.pinned == 1"><svg-icon name="pin" /></el-icon>
                                         <el-icon :size="16" v-else-if="scope.row.pinned == -1"><svg-icon name="hidden" /></el-icon>
                                         <el-icon :size="16" v-else><svg-icon name="unpin" /></el-icon>
@@ -97,7 +98,7 @@
 
 <script lang="ts" setup>
 import { useRouter } from 'vue-router';
-import { onMounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import { ElMessage, ScrollbarInstance } from 'element-plus';
 import { PagePlayHistoryParam, PlayHistory, usePlayHistory } from '../store/db/playHistory';
 import { secondsToHMS } from '../util/str_util'
@@ -151,8 +152,32 @@ function played_duration_formatter(row: PlayHistory) {
     return secondsToHMS(row.played_duration!)
 }
 
-function pin(row: PlayHistory) {
-    let pinned = row.pinned == 1 ? -1 : row.pinned! + 1
+const pinClickTimers = new Map<string, ReturnType<typeof setTimeout>>()
+onUnmounted(() => {
+    pinClickTimers.forEach(timer => clearTimeout(timer))
+    pinClickTimers.clear()
+})
+
+function pin(row: PlayHistory, event: MouseEvent) {
+    if (!row.id || event.detail > 1) return
+    const id = row.id
+    clearTimeout(pinClickTimers.get(id))
+    // 双击也会触发 click，留出时间让双击取消单击操作。
+    pinClickTimers.set(id, setTimeout(() => {
+        pinClickTimers.delete(id)
+        updatePinned(row, (row.pinned ?? 0) === 0 ? 1 : 0)
+    }, 500))
+}
+
+function hideHistory(row: PlayHistory) {
+    if (!row.id) return
+    clearTimeout(pinClickTimers.get(row.id))
+    pinClickTimers.delete(row.id)
+    updatePinned(row, -1)
+}
+
+function updatePinned(row: PlayHistory, pinned: number) {
+    if (row.pinned === pinned) return
     usePlayHistory().updatePlayHistory({id: row.id, pinned: pinned}).then(() => {
         row.pinned = pinned
     }).catch(e => ElMessage.error('更新失败' + e))

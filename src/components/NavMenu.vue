@@ -196,6 +196,13 @@
     </el-steps>
     <div v-if="stepActive == 1" style="width: 60%; margin: 25px auto;">
         <el-form label-position="top">
+            <el-form-item label="服务器类型">
+                <el-radio-group v-model="dialogEmbyServer.server_type">
+                    <el-radio value="Emby">Emby</el-radio>
+                    <el-radio value="Jellyfin">Jellyfin</el-radio>
+                    <el-radio value="Jellyfin12">Jellyfin12</el-radio>
+                </el-radio-group>
+            </el-form-item>
             <el-form-item label="服务器地址">
                 <EmbyAddressInput v-model="serverAddress" />
             </el-form-item>
@@ -258,6 +265,13 @@
   </el-dialog>
   <el-dialog v-model="dialogEditEmbyServerVisible" title="Emby Server" width="800">
     <el-form label-position="top" style="width: 60%; margin: 25px auto;">
+        <el-form-item label="服务器类型">
+            <el-radio-group v-model="dialogEmbyServer.server_type">
+                <el-radio value="Emby">Emby</el-radio>
+                <el-radio value="Jellyfin">Jellyfin</el-radio>
+                <el-radio value="Jellyfin12">Jellyfin12</el-radio>
+            </el-radio-group>
+        </el-form-item>
         <el-form-item label="服务器地址">
             <EmbyAddressInput v-model="serverAddress" />
         </el-form-item>
@@ -295,6 +309,9 @@
         </el-form-item>
         <el-form-item label="提醒我观看（大于7天显示绿色，小于等于7天显示黄色，小于等于3天显示红色）">
             <el-input-number v-model="dialogEmbyServer.keep_alive_days" />
+        </el-form-item>
+        <el-form-item label="自动隐藏播放记录">
+            <el-switch v-model="dialogEmbyServer.auto_hide_playback_history" aria-label="自动隐藏播放记录" />
         </el-form-item>
         <el-form-item>
             <div style="width: 100%; display: flex; justify-content: center;">
@@ -541,7 +558,7 @@ const serverAddress = ref(newEmbyAddress())
 function addEmbyServer() {
     stepActive.value = 1;
     serverAddress.value = newEmbyAddress()
-    dialogEmbyServer.value = {}
+    dialogEmbyServer.value = {server_type: 'Emby'}
     dialogAddEmbyServerVisible.value = true
     invokeApi.getSysInfo().then(hostname => {
         const client = "loemby";
@@ -551,6 +568,7 @@ function addEmbyServer() {
             dialogEmbyServer.value = {
                 id: generateGuid(),
                 server_name: '未完成',
+                server_type: dialogEmbyServer.value.server_type,
                 disabled: 1,
                 keep_alive_days: 0,
                 user_agent: user_agent,

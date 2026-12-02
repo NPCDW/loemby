@@ -586,6 +586,7 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
         Err(e) => return Err(anyhow::anyhow!("获取剧集信息失败: {}", e.to_string())),
         Ok(episode) => serde_json::from_str::<EpisodeItem>(&episode)?,
     };
+    let auto_hide = emby_server.auto_hide_playback_history.unwrap_or(false);
     let mut pinned = 0;
     if let Some(series_id) = episode.series_id.clone() {
         let pinned_update = play_history_mapper::cancel_pinned(params.emby_server_id.clone(), series_id, &app_state.db_pool).await?;
@@ -603,7 +604,7 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
                 item_type: Some(episode.type_.clone()),
                 series_id: episode.series_id.clone(),
                 series_name: episode.series_name.clone(),
-                pinned: Some(pinned),
+                pinned: Some(if auto_hide { -1 } else { pinned }),
                 ..Default::default()
             }, &app_state.db_pool).await?;
         },
@@ -618,7 +619,7 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
                 series_id: episode.series_id.clone(),
                 series_name: episode.series_name.clone(),
                 played_duration: Some(0),
-                pinned: Some(pinned),
+                pinned: Some(if auto_hide { -1 } else { pinned }),
                 ..Default::default()
             }, &app_state.db_pool).await?;
         },

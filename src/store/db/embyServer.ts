@@ -52,6 +52,8 @@ export interface EmbyServer {
 
     server_name?: string,
     server_id?: string,
+    server_type?: string,
+    auto_hide_playback_history?: boolean,
     auth_token?: string,
     user_id?: string,
 
