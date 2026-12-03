@@ -71,8 +71,6 @@ declare module 'vue' {
     IEpLink: typeof import('~icons/ep/link')['default']
     IEpLoading: typeof import('~icons/ep/loading')['default']
     IEpPlus: typeof import('~icons/ep/plus')['default']
-    IEpPointer: typeof import('~icons/ep/pointer')['default']
-    IEpPosition: typeof import('~icons/ep/position')['default']
     IEpPriceTag: typeof import('~icons/ep/price-tag')['default']
     IEpPromotion: typeof import('~icons/ep/promotion')['default']
     IEpRefreshLeft: typeof import('~icons/ep/refresh-left')['default']

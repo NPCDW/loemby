@@ -64,7 +64,6 @@
                         <div class="eps-card eps-actions-card eps-skel-card">
                             <div class="eps-switch-group">
                                 <el-skeleton-item variant="button" class="eps-action" />
-                                <el-skeleton-item variant="button" class="eps-action" />
                             </div>
                             <div class="eps-play-group">
                                 <el-skeleton-item variant="button" class="eps-action-wide" />
@@ -192,13 +191,8 @@
 
                     <!-- 操作区：开关 + 播放 + 标记 + 下载 -->
                     <div class="eps-card eps-actions-card">
-                        <div class="eps-switch-group">
-                            <el-button class="eps-switch-btn" :class="{ 'is-on': rememberSelect }" plain @click="rememberSelect = !rememberSelect">
-                                <el-icon :size="18" v-if="rememberSelect"><i-ep-Pointer /></el-icon>
-                                <el-icon :size="18" v-else><i-ep-Position /></el-icon>
-                                <span>{{ rememberSelect ? '手动选择媒体' : '自动选择媒体' }}</span>
-                            </el-button>
-                            <el-button v-if="supportDirectLink" class="eps-switch-btn" :class="{ 'is-on': useDirectLink }" plain @click="useDirectLink = !useDirectLink">
+                        <div v-if="supportDirectLink" class="eps-switch-group">
+                            <el-button class="eps-switch-btn" :class="{ 'is-on': useDirectLink }" plain @click="useDirectLink = !useDirectLink">
                                 <el-icon :size="18" v-if="useDirectLink"><i-ep-Connection /></el-icon>
                                 <el-icon :size="18" v-else><i-ep-CircleClose /></el-icon>
                                 <span>{{ useDirectLink ? '直链播放' : '禁用直链' }}</span>
@@ -318,8 +312,16 @@ const router = useRouter()
 const route = useRoute()
 
 const embyServerId = <string>route.params.embyId
+const episodeId = <string>route.params.episodeId
 
-const versionOptions = ref<{label: string, value: number, mediaSourceId: string, name: string, size: string, bitrate: string, resolution: string}[]>([])
+interface MediaSelection {
+    version_select: number
+    video_select: number
+    audio_select: number
+    subtitle_select: number
+}
+
+const versionOptions = ref<{label: string, value: number, name: string, size: string, bitrate: string, resolution: string}[]>([])
 const videoOptions = ref<{label: string, value: number}[]>([])
 const audioOptions = ref<{label: string, value: number}[]>([])
 const subtitleOptions = ref<{label: string, value: number}[]>([])
@@ -330,25 +332,45 @@ const subtitleSelect = ref(-1)
 const displayTimeLength = ref('')
 const runTimeTicks = ref(0)
 
-const rememberSelect = ref(route.query.rememberSelect === 'true' ? true : false)
+let autoSelection: MediaSelection | undefined
+let playlistPlayback = { manualSelection: readPlaylistSelection() }
 const playbackInfoLoading = ref(false)
 const play_loading = ref(false)
 
 const currentEpisodes = ref<EpisodeItem>()
-function updateCurrentEpisodes(silent: boolean = false) {
+async function updateCurrentEpisodes(silent: boolean = false) {
     if (!silent) {
         playbackInfoLoading.value = true
     }
-    return embyApi.items(embyServerId, <string>route.params.episodeId).then(async response => {
-        let json: EpisodeItem = JSON.parse(response);
-        currentEpisodes.value = json
-        if (!silent) {
-            if (json.MediaSources) {
-                handleMediaSources(json.MediaSources)
+    try {
+        const [response, policy] = await Promise.all([
+            embyApi.items(embyServerId, episodeId),
+            silent ? undefined : getPlayVersionAutoSelectPolicy(),
+        ])
+        const episode: EpisodeItem = JSON.parse(response)
+        if (silent) {
+            if (currentEpisodes.value?.Id === episode.Id) {
+                currentEpisodes.value.UserData = episode.UserData
             }
-            useImage().loadLogo(embyServerId, json)
+            return
         }
-    }).catch(e => ElMessage.error(e)).finally(() => playbackInfoLoading.value = false)
+        currentEpisodes.value = episode
+        if (episode.MediaSources?.length) {
+            handleMediaSources(episode.MediaSources, policy)
+            // 先记录本集自动选择的结果，再恢复播放列表传入的选择。
+            autoSelection = getMediaSelection()
+            if (playlistPlayback.manualSelection) {
+                restoreMediaSelection(playlistPlayback.manualSelection)
+            }
+        }
+        useImage().loadLogo(embyServerId, episode)
+    } catch (e) {
+        ElMessage.error(e as string)
+    } finally {
+        if (!silent) {
+            playbackInfoLoading.value = false
+        }
+    }
 }
 
 const mediaSourceSizeTag = ref('')
@@ -356,10 +378,7 @@ const mediaSourceBitrateTag = ref('')
 const mediaStreamResolutionTag = ref('Unknown')
 const supportDirectLink = ref(false)
 const useDirectLink = ref(route.query.useDirectLink === 'true' ? true : false)
-function handleMediaSources(mediaSources: MediaSource[]) {
-    if (!mediaSources || mediaSources.length == 0) {
-        return
-    }
+function handleMediaSources(mediaSources: MediaSource[], policy: string | undefined) {
     versionOptions.value = []
     let versionSelectList: {versionId: number, size: number, resolutionLevel: number}[] = [];
     for (let i = 0; i < mediaSources.length; i++) {
@@ -367,7 +386,6 @@ function handleMediaSources(mediaSources: MediaSource[]) {
         versionOptions.value.push({
             label: mediaSource.Name,
             value: i + 1,
-            mediaSourceId: mediaSource.Id,
             name: mediaSource.Name,
             size: formatBytes(mediaSource.Size),
             bitrate: formatMbps(mediaSource.Bitrate),
@@ -379,35 +397,28 @@ function handleMediaSources(mediaSources: MediaSource[]) {
             resolutionLevel: getResolutionLevelFromMediaSources(mediaSource)
         })
     }
-    // 已经选择了版本（记住了选择或手动选择），则不更新版本
-    if (versionSelect.value > 0) {
-        playbackVersionChange(versionSelect.value)
-    } else {
-        // 自动选择版本
-        if (play_version_auto_select_policy.value === 'high-bitrate') {
-            versionSelectList.sort((a, b) => b.size - a.size)
-        } else if (play_version_auto_select_policy.value === 'high-resolution') {
-            versionSelectList.sort((a, b) => {
-                if (a.resolutionLevel !== b.resolutionLevel) return b.resolutionLevel - a.resolutionLevel
-                else if (a.size !== b.size) return b.size - a.size
-                else return 0
-            })
-        }
-        playbackVersionChange(versionSelectList[0].versionId, true)
+    // 自动选择版本
+    if (policy === 'high-bitrate') {
+        versionSelectList.sort((a, b) => b.size - a.size)
+    } else if (policy === 'high-resolution') {
+        versionSelectList.sort((a, b) => {
+            if (a.resolutionLevel !== b.resolutionLevel) return b.resolutionLevel - a.resolutionLevel
+            else if (a.size !== b.size) return b.size - a.size
+            else return 0
+        })
     }
+    playbackVersionChange(versionSelectList[0].versionId)
 }
 
-function playbackVersionChange(versionId: number, firstTime: boolean = false) {
-    let currentMediaSources = currentEpisodes.value!.MediaSources!.find(mediaSource => mediaSource.Id == versionOptions.value[versionId - 1].mediaSourceId)
-    if (!currentMediaSources) {
+function playbackVersionChange(versionId: number) {
+    const currentMediaSource = currentEpisodes.value?.MediaSources?.[versionId - 1]
+    if (!currentMediaSource) {
         return
     }
-    mediaSourceSizeTag.value = formatBytes(currentMediaSources.Size)
-    mediaSourceBitrateTag.value = formatMbps(currentMediaSources.Bitrate)
-    mediaStreamResolutionTag.value = getResolutionFromMediaSources(currentMediaSources)
-    if (currentMediaSources.IsRemote && currentMediaSources.Path && currentMediaSources.Path.indexOf('://') !== -1 && !isInternalUrl(currentMediaSources.Path)) {
-        supportDirectLink.value = true
-    }
+    mediaSourceSizeTag.value = formatBytes(currentMediaSource.Size)
+    mediaSourceBitrateTag.value = formatMbps(currentMediaSource.Bitrate)
+    mediaStreamResolutionTag.value = getResolutionFromMediaSources(currentMediaSource)
+    supportDirectLink.value = Boolean(currentMediaSource.IsRemote && currentMediaSource.Path?.includes('://') && !isInternalUrl(currentMediaSource.Path))
     versionSelect.value = versionId
     videoSelect.value = -1
     audioSelect.value = -1
@@ -415,13 +426,13 @@ function playbackVersionChange(versionId: number, firstTime: boolean = false) {
     videoOptions.value = []
     audioOptions.value = []
     subtitleOptions.value = []
-    runTimeTicks.value = currentMediaSources.RunTimeTicks
-    displayTimeLength.value = secondsToHMS(currentMediaSources.RunTimeTicks / 1000_0000)
+    runTimeTicks.value = currentMediaSource.RunTimeTicks
+    displayTimeLength.value = secondsToHMS(currentMediaSource.RunTimeTicks / 1000_0000)
     let videoIndex = 0
     let audioIndex = 0
     let subtitleIndex = 0
     let subtitleScore = 0
-    for (let mediaStream of currentMediaSources.MediaStreams) {
+    for (let mediaStream of currentMediaSource.MediaStreams) {
         if (mediaStream.Type == 'Video') {
             videoIndex++
             videoOptions.value.push({
@@ -518,22 +529,68 @@ function playbackVersionChange(versionId: number, firstTime: boolean = false) {
     if (subtitleSelect.value === -1 && subtitleOptions.value.length > 1) {
         subtitleSelect.value = subtitleOptions.value[0].value
     }
-    if (rememberSelect.value && firstTime) {
-        videoSelect.value = Number(<string>route.query.videoSelect)
-        audioSelect.value = Number(<string>route.query.audioSelect)
-        subtitleSelect.value = Number(<string>route.query.subtitleSelect)
+}
+
+function getMediaSelection(): MediaSelection {
+    return {
+        version_select: Math.max(versionSelect.value, 1),
+        video_select: videoSelect.value,
+        audio_select: audioSelect.value,
+        subtitle_select: subtitleSelect.value,
     }
 }
 
-const play_version_auto_select_policy = ref<string>('');
-function getPlayVersionAutoSelectPolicy() {
-    useGlobalConfig().getGlobalConfigValue("play_version_auto_select_policy").then(value => {
-        play_version_auto_select_policy.value = value ? value : "high-resolution";
-    }).catch(e => ElMessage.error('获取播放版本自动选择策略失败' + e))
+function readPlaylistSelection(): MediaSelection | undefined {
+    if (route.query.rememberSelect === 'false') {
+        return
+    }
+    const values = [route.query.versionSelect, route.query.videoSelect, route.query.audioSelect, route.query.subtitleSelect]
+        .map(value => typeof value === 'string' && value.trim() ? Number(value) : NaN)
+    const [version, video, audio, subtitle] = values
+    if (!values.every(Number.isSafeInteger) || version < 1 || video < -1 || audio < -1 || subtitle < -1) {
+        return
+    }
+    return { version_select: version, video_select: video, audio_select: audio, subtitle_select: subtitle }
 }
-getPlayVersionAutoSelectPolicy()
+
+function restoreMediaSelection(selection: MediaSelection) {
+    if (!versionOptions.value.some(option => option.value === selection.version_select)) {
+        return
+    }
+    playbackVersionChange(selection.version_select)
+    if (videoOptions.value.some(option => option.value === selection.video_select)) {
+        videoSelect.value = selection.video_select
+    }
+    if (audioOptions.value.some(option => option.value === selection.audio_select)) {
+        audioSelect.value = selection.audio_select
+    }
+    if (subtitleOptions.value.some(option => option.value === selection.subtitle_select)) {
+        subtitleSelect.value = selection.subtitle_select
+    }
+}
+
+async function getPlayVersionAutoSelectPolicy() {
+    try {
+        return await useGlobalConfig().getGlobalConfigValue('play_version_auto_select_policy') || 'high-resolution'
+    } catch (e) {
+        ElMessage.error('获取播放版本自动选择策略失败' + e)
+        return 'high-resolution'
+    }
+}
 
 function call_player(item_id: string, playbackPositionTicks: number, download: boolean = false) {
+    const selection = getMediaSelection()
+    const isManual = autoSelection !== undefined && (
+        selection.version_select !== autoSelection.version_select ||
+        selection.video_select !== autoSelection.video_select ||
+        selection.audio_select !== autoSelection.audio_select ||
+        selection.subtitle_select !== autoSelection.subtitle_select
+    )
+    const previousPlayback = playlistPlayback
+    const nextPlayback = { manualSelection: isManual ? selection : undefined }
+    if (!download) {
+        playlistPlayback = nextPlayback
+    }
     play_loading.value = true
     return invokeApi.call_player({
         emby_server_id: embyServerId,
@@ -541,13 +598,15 @@ function call_player(item_id: string, playbackPositionTicks: number, download: b
         item_id: item_id,
         playback_position_ticks: playbackPositionTicks,
         use_direct_link: useDirectLink.value,
-        select_policy: rememberSelect.value ? 'manual' : 'auto',
-        video_select: videoSelect.value,
-        audio_select: audioSelect.value,
-        subtitle_select: subtitleSelect.value,
-        version_select: versionSelect.value,
+        select_policy: isManual ? 'manual' : 'auto',
+        ...selection,
         download: download,
-    }).catch(res => ElMessage.error(res)).finally(() => play_loading.value = false)
+    }).catch(res => {
+        if (playlistPlayback === nextPlayback) {
+            playlistPlayback = previousPlayback
+        }
+        ElMessage.error(res)
+    }).finally(() => play_loading.value = false)
 }
 
 async function playingNotify(payload: PlaybackNotifyParam) {
@@ -555,13 +614,15 @@ async function playingNotify(payload: PlaybackNotifyParam) {
         if (payload.item_id === currentEpisodes.value?.Id && payload.event === 'stop') {
             updateCurrentEpisodes(true)
         } else if (payload.series_id && payload.series_id === currentEpisodes.value?.SeriesId && payload.item_id !== currentEpisodes.value?.Id && payload.event === 'start') {
+            const selection = playlistPlayback.manualSelection
             router.replace({path: '/nav/emby/' + embyServerId + '/episodes/' + payload.item_id, query: {
                 useDirectLink: useDirectLink.value.toString(),
-                rememberSelect: rememberSelect.value.toString(),
-                videoSelect: videoSelect.value,
-                audioSelect: audioSelect.value,
-                subtitleSelect: subtitleSelect.value,
-                versionSelect: versionSelect.value,
+                ...(selection && {
+                    videoSelect: selection.video_select,
+                    audioSelect: selection.audio_select,
+                    subtitleSelect: selection.subtitle_select,
+                    versionSelect: selection.version_select,
+                }),
             }})
         }
     }
@@ -609,14 +670,7 @@ function gotoSeries(seriesId: string) {
     router.push('/nav/emby/' + embyServerId + '/series/' + seriesId)
 }
 
-updateCurrentEpisodes().then(() => {
-    if (rememberSelect.value) {
-        versionSelect.value = Number(<string>route.query.versionSelect)
-        videoSelect.value = Number(<string>route.query.videoSelect)
-        audioSelect.value = Number(<string>route.query.audioSelect)
-        subtitleSelect.value = Number(<string>route.query.subtitleSelect)
-    }
-})
+updateCurrentEpisodes()
 </script>
 <style scoped>
 /* ============================================================
@@ -927,6 +981,10 @@ updateCurrentEpisodes().then(() => {
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
+}
+
+.eps-play-group {
+    margin-left: auto;
 }
 
 .eps-switch-btn {
