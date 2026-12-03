@@ -64,10 +64,13 @@
                                     <div class="episode-duration">
                                         <el-progress style="width: 80%;" :percentage="episodeItem.UserData?.Played ? 100 : episodeItem.UserData?.PlayedPercentage" :format="(percentage: number) => Math.trunc(percentage) + '%'" />
                                         <el-button type="primary" @click="gotoEpisodes(episodeItem.Id)">Go</el-button>
-                                        <template v-if="deletedContinuePlayList.indexOf(episodeItem.Id) == -1">
-                                            <el-button plain type="danger" :loading="deleteContinuePlayLoading[episodeItem.Id]" @click="deleteContinuePlay(episodeItem.Id, true)"><i-ep-Delete /></el-button></template>
-                                        <template v-else>
-                                            <el-button type="danger" :loading="deleteContinuePlayLoading[episodeItem.Id]" @click="deleteContinuePlay(episodeItem.Id, false)">撤销</el-button>
+                                        <template v-if="canHideFromResume">
+                                            <template v-if="deletedContinuePlayList.indexOf(episodeItem.Id) == -1">
+                                                <el-button plain type="danger" :loading="deleteContinuePlayLoading[episodeItem.Id]" @click="deleteContinuePlay(episodeItem.Id, true)"><i-ep-Delete /></el-button>
+                                            </template>
+                                            <template v-else>
+                                                <el-button type="danger" :loading="deleteContinuePlayLoading[episodeItem.Id]" @click="deleteContinuePlay(episodeItem.Id, false)">撤销</el-button>
+                                            </template>
                                         </template>
                                     </div>
                                 </div>
@@ -138,17 +141,39 @@
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router'
 import embyApi, { EmbyPageList, EpisodeItem, SearchItem, MediaLibraryCount } from '../../api/embyApi';
 import { ElMessage } from 'element-plus';
 import ItemCard from '../../components/ItemCard.vue';
 import { useImage } from '../../store/image';
+import { getMediaServerType, useEmbyServer } from '../../store/db/embyServer';
+import { useEventBus } from '../../store/eventBus';
 
 const router = useRouter()
 const route = useRoute()
 
 const embyServerId = <string>route.params.embyId
+const canHideFromResume = ref(false)
+let resumeCapabilityRequest = 0
+function refreshResumeCapability({id}: {id?: string} = {}) {
+    if (id && id !== embyServerId) return
+    canHideFromResume.value = false
+    const request = ++resumeCapabilityRequest
+    return useEmbyServer().getEmbyServer(embyServerId).then(server => {
+        if (request === resumeCapabilityRequest) {
+            canHideFromResume.value = !!server && getMediaServerType(server.server_type) === 'Emby'
+        }
+    }).catch(e => {
+        if (request === resumeCapabilityRequest) {
+            canHideFromResume.value = false
+            ElMessage.error('获取服务器配置失败' + e)
+        }
+    })
+}
+refreshResumeCapability()
+onMounted(() => useEventBus().on('EmbyServerChanged', refreshResumeCapability))
+onUnmounted(() => useEventBus().remove('EmbyServerChanged', refreshResumeCapability))
 
 const search_str = ref('')
 const search = async () => {
@@ -195,6 +220,7 @@ function gotoMediaLibrary() {
 
 const deleteContinuePlayLoading = ref<{[key: string]: boolean}>({})
 function deleteContinuePlay(episodesId: string, hide: boolean) {
+    if (!canHideFromResume.value) return
     deleteContinuePlayLoading.value[episodesId] = true
     return embyApi.hideFromResume(embyServerId, episodesId, hide).then(async () => {
         if (hide) {

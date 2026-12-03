@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { useEventBus } from '../eventBus';
 
 export const useEmbyServer = defineStore('embyServer', () => {
-    async function getEmbyServer(id: string): Promise<EmbyServer> {
+    async function getEmbyServer(id: string): Promise<EmbyServer | null> {
         return invoke('get_emby_server', {id: id});
     }
 
@@ -42,6 +42,12 @@ export const useEmbyServer = defineStore('embyServer', () => {
     return { getEmbyServer, delEmbyServer, addEmbyServer, updateEmbyServer, listAllEmbyServer, updateOrder, deferOrder, listenEmbyServerChange }
 })
 
+export type MediaServerType = 'Emby' | 'Jellyfin'
+
+export function getMediaServerType(serverType?: string | null): MediaServerType {
+    return serverType === 'Jellyfin' ? 'Jellyfin' : 'Emby'
+}
+
 export interface EmbyServer {
     id?: string,
     create_time?: string,
@@ -52,7 +58,7 @@ export interface EmbyServer {
 
     server_name?: string,
     server_id?: string,
-    server_type?: string,
+    server_type?: string | null,
     auto_hide_playback_history?: boolean,
     auth_token?: string,
     user_id?: string,

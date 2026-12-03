@@ -186,7 +186,7 @@
         </div>
     </div>
 
-  <el-dialog v-model="dialogAddEmbyServerVisible" title="Emby Server" width="800">
+  <el-dialog v-model="dialogAddEmbyServerVisible" title="添加服务器" width="800">
     <el-steps :active="stepActive" align-center>
         <el-step title="服务器地址" />
         <el-step title="用户名密码">
@@ -197,14 +197,13 @@
     <div v-if="stepActive == 1" style="width: 60%; margin: 25px auto;">
         <el-form label-position="top">
             <el-form-item label="服务器类型">
-                <el-radio-group v-model="dialogEmbyServer.server_type">
+                <el-radio-group v-model="selectedServerType">
                     <el-radio value="Emby">Emby</el-radio>
                     <el-radio value="Jellyfin">Jellyfin</el-radio>
-                    <el-radio value="Jellyfin12">Jellyfin12</el-radio>
                 </el-radio-group>
             </el-form-item>
             <el-form-item label="服务器地址">
-                <EmbyAddressInput v-model="serverAddress" />
+                <EmbyAddressInput v-model="serverAddress" :server-type="selectedServerType" />
             </el-form-item>
             <el-form-item label="反代服务器">
                 <el-select v-model="dialogEmbyServer.reverse_proxy_id" @change="reverseProxyChange(dialogEmbyServer)">
@@ -228,7 +227,7 @@
             </el-form-item>
             <el-form-item>
                 <div style="width: 100%; display: flex; justify-content: end;">
-                    <el-button :loading="addEmbyServerAddrLoading" @click="addEmbyServerAddr" type="primary">下一步</el-button>
+                    <el-button :loading="addEmbyServerAddrLoading" :disabled="!dialogEmbyServer.id" @click="addEmbyServerAddr" type="primary">下一步</el-button>
                 </div>
             </el-form-item>
         </el-form>
@@ -263,17 +262,16 @@
         </el-result>
     </div>
   </el-dialog>
-  <el-dialog v-model="dialogEditEmbyServerVisible" title="Emby Server" width="800">
+  <el-dialog v-model="dialogEditEmbyServerVisible" title="编辑服务器" width="800">
     <el-form label-position="top" style="width: 60%; margin: 25px auto;">
         <el-form-item label="服务器类型">
-            <el-radio-group v-model="dialogEmbyServer.server_type">
+            <el-radio-group v-model="selectedServerType">
                 <el-radio value="Emby">Emby</el-radio>
                 <el-radio value="Jellyfin">Jellyfin</el-radio>
-                <el-radio value="Jellyfin12">Jellyfin12</el-radio>
             </el-radio-group>
         </el-form-item>
         <el-form-item label="服务器地址">
-            <EmbyAddressInput v-model="serverAddress" />
+            <EmbyAddressInput v-model="serverAddress" :server-type="selectedServerType" />
         </el-form-item>
         <el-form-item label="服务器名称">
             <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
@@ -348,7 +346,7 @@
             <el-input v-model="dialogEmbyServerAddLine.name" placeholder="Please input" />
         </el-form-item>
         <el-form-item label="线路地址">
-            <EmbyAddressInput v-model="lineAddress" />
+            <EmbyAddressInput v-model="lineAddress" :server-type="lineServerType" />
         </el-form-item>
         <el-form-item label="反代服务器">
             <el-select v-model="dialogEmbyServerAddLine.reverse_proxy_id" @change="reverseProxyChange(dialogEmbyServerAddLine)">
@@ -372,7 +370,7 @@
         </el-form-item>
         <el-form-item>
             <div style="width: 100%; display: flex; justify-content: center;">
-                <el-button type="primary" @click="savedialogEmbyServerAddLine">保存</el-button>
+                <el-button type="primary" :loading="saveLineLoading" @click="savedialogEmbyServerAddLine">保存</el-button>
                 <el-button @click="dialogAddLineVisible = false">取消</el-button>
             </div>
         </el-form-item>
@@ -416,7 +414,7 @@ import { Container, Draggable, type DropResult } from "vue3-smooth-dnd";
 import invokeApi from "../api/invokeApi";
 import { ProxyServer, useProxyServer } from "../store/db/proxyServer";
 import { ReverseProxyServer, useReverseProxyServer } from "../store/db/reverseProxyServer";
-import { EmbyServer, useEmbyServer } from "../store/db/embyServer";
+import { EmbyServer, getMediaServerType, type MediaServerType, useEmbyServer } from "../store/db/embyServer";
 import { EmbyLine, useEmbyLine } from "../store/db/embyLine";
 import dayjs from 'dayjs'
 import 'dayjs/locale/zh-cn'
@@ -471,8 +469,11 @@ async function embyServerChanged({event, id}: {event: string, id?: string}) {
     if (id && event == 'update') {
         const index = embyServers.value.findIndex(emby => emby.id === id)
         if (index !== -1) {
-            embyServers.value[index] = await useEmbyServer().getEmbyServer(id)
-            getEmbyIconLocalUrl(embyServers.value[index].id!, embyServers.value[index].icon_url)
+            const server = await useEmbyServer().getEmbyServer(id)
+            if (!server) return
+            embyServers.value[index] = server
+            if (showEmbyServer.value.id === id) showEmbyServer.value = server
+            getEmbyIconLocalUrl(id, server.icon_url)
         }
     } else {
         listAllEmbyServer()
@@ -516,27 +517,47 @@ onMounted(() => useEventBus().on('EmbyLineChanged', listAllEmbyLine))
 onUnmounted(() => useEventBus().remove('EmbyLineChanged', listAllEmbyLine))
 
 async function addEmbyServerDb(tmp: EmbyServer) {
-    return useEmbyServer().addEmbyServer(tmp).then(() => {
+    return useEmbyServer().addEmbyServer(tmp).then(rows => {
+        if (!rows) throw new Error('未写入服务器记录')
         useEventBus().emit('EmbyServerChanged', {event: 'add', id: tmp.id})
-    }).catch(e => ElMessage.error('添加Emby服务器失败' + e))
+        return true
+    }).catch(e => {
+        ElMessage.error('添加Emby服务器失败' + e)
+        return false
+    })
 }
 
 async function updateEmbyServerDb(tmp: EmbyServer) {
-    return useEmbyServer().updateEmbyServer(tmp).then(() => {
+    return useEmbyServer().updateEmbyServer(tmp).then(rows => {
+        if (!rows) throw new Error('未找到服务器记录')
         useEventBus().emit('EmbyServerChanged', {event: 'update', id: tmp.id})
-    }).catch(e => ElMessage.error('更新Emby服务器失败' + e))
+        return true
+    }).catch(e => {
+        ElMessage.error('更新Emby服务器失败' + e)
+        return false
+    })
 }
 
 async function addEmbyLineDb(line: EmbyLine) {
-    return useEmbyLine().addEmbyLine(line).then(() => {
+    return useEmbyLine().addEmbyLine(line).then(rows => {
+        if (!rows) throw new Error('未写入线路记录')
         useEventBus().emit('EmbyLineChanged', {})
-    }).catch(e => ElMessage.error('添加Emby线路失败' + e))
+        return true
+    }).catch(e => {
+        ElMessage.error('添加Emby线路失败' + e)
+        return false
+    })
 }
 
 async function updateEmbyLineDb(line: EmbyLine) {
-    return useEmbyLine().updateEmbyLine(line).then(() => {
+    return useEmbyLine().updateEmbyLine(line).then(rows => {
+        if (!rows) throw new Error('未找到线路记录')
         useEventBus().emit('EmbyLineChanged', {})
-    }).catch(e => ElMessage.error('更新Emby线路失败' + e))
+        return true
+    }).catch(e => {
+        ElMessage.error('更新Emby线路失败' + e)
+        return false
+    })
 }
 
 async function updateEmbyLineServerName(embyId: string, embyName: string) {
@@ -545,8 +566,8 @@ async function updateEmbyLineServerName(embyId: string, embyName: string) {
     }).catch(e => ElMessage.error('更新Emby线路服务器名称失败' + e))
 }
 
-function validatedEmbyAddress(address: EmbyAddress) {
-    const url = formatEmbyAddress(address)
+function validatedEmbyAddress(address: EmbyAddress, serverType: MediaServerType, savedBaseUrl?: string) {
+    const url = formatEmbyAddress(address, serverType, savedBaseUrl)
     if (!url) ElMessage.error('请输入有效的域名、端口和路径')
     return url
 }
@@ -554,21 +575,27 @@ function validatedEmbyAddress(address: EmbyAddress) {
 const stepActive = ref(1)
 const dialogAddEmbyServerVisible = ref(false)
 const dialogEmbyServer = ref<EmbyServer>({})
+const selectedServerType = ref<MediaServerType>('Emby')
 const serverAddress = ref(newEmbyAddress())
 function addEmbyServer() {
     stepActive.value = 1;
+    selectedServerType.value = 'Emby'
     serverAddress.value = newEmbyAddress()
-    dialogEmbyServer.value = {server_type: 'Emby'}
+    dialogEmbyServer.value = {
+        reverse_proxy_id: 'no',
+        browse_proxy_id: 'follow',
+        play_proxy_id: 'follow',
+    }
+    const server = dialogEmbyServer.value
     dialogAddEmbyServerVisible.value = true
     invokeApi.getSysInfo().then(hostname => {
         const client = "loemby";
         const client_version = import.meta.env.VITE_APP_VERSION;
         const user_agent = client + "/" + client_version;
         useEmbyServer().deferOrder().then(() => {
-            dialogEmbyServer.value = {
+            Object.assign(server, {
                 id: generateGuid(),
                 server_name: '未完成',
-                server_type: dialogEmbyServer.value.server_type,
                 disabled: 1,
                 keep_alive_days: 0,
                 user_agent: user_agent,
@@ -577,10 +604,7 @@ function addEmbyServer() {
                 device: hostname,
                 device_id: hostname,
                 order_by: 1,
-                reverse_proxy_id: 'no',
-                browse_proxy_id: 'follow',
-                play_proxy_id: 'follow',
-            }
+            })
         }).catch(e => ElMessage.error('获取最大排序失败' + e))
     }).catch(e => {
         ElMessage.error({
@@ -589,8 +613,11 @@ function addEmbyServer() {
     })
 }
 const dialogEditEmbyServerVisible = ref(false)
+let editingServer: EmbyServer = {}
 function editEmbyServer(embyServer: EmbyServer) {
+    editingServer = embyServer
     dialogEmbyServer.value = _.clone(embyServer)
+    selectedServerType.value = getMediaServerType(embyServer.server_type)
     serverAddress.value = parseEmbyAddress(embyServer.base_url ?? '') ?? newEmbyAddress()
     dialogEditEmbyServerVisible.value = true
 }
@@ -647,53 +674,69 @@ function delEmbyServer(tmp: EmbyServer) {
 
 const addEmbyServerAddrLoading = ref(false)
 async function addEmbyServerAddr() {
-    const baseUrl = validatedEmbyAddress(serverAddress.value)
     const server = dialogEmbyServer.value
-    if (!baseUrl || !server.id) return
+    if (!server.id || addEmbyServerAddrLoading.value) return
+    const serverType = selectedServerType.value
+    const baseUrl = validatedEmbyAddress(serverAddress.value, serverType)
+    if (!baseUrl) return
+    const connection = {
+        base_url: baseUrl,
+        reverse_proxy_id: server.reverse_proxy_id,
+        browse_proxy_id: server.browse_proxy_id,
+        play_proxy_id: server.play_proxy_id,
+    }
 
     addEmbyServerAddrLoading.value = true
     try {
-        server.base_url = baseUrl
         const savedServer = await useEmbyServer().getEmbyServer(server.id)
-        if (!savedServer) {
-            let line = {
-                id: generateGuid(),
-                name: '线路一',
-                base_url: baseUrl,
-                emby_server_id: server.id,
-                emby_server_name: server.server_name,
-                in_use: 1,
-                reverse_proxy_id: server.reverse_proxy_id,
-                browse_proxy_id: server.browse_proxy_id,
-                play_proxy_id: server.play_proxy_id
-            }
-            await addEmbyLineDb(line)
-            server.line_id = line.id
-            await addEmbyServerDb(server)
-        } else if (savedServer.base_url !== baseUrl) {
-            await updateEmbyLineDb({id: server.line_id, base_url: baseUrl})
-            await updateEmbyServerDb(server)
-        }
+        const existingLineId = savedServer?.line_id || server.line_id
+        const lineId = existingLineId || generateGuid()
+        const line = {id: lineId, ...connection}
+        if (existingLineId) {
+            if (!await updateEmbyLineDb(line)) return
+        } else if (!await addEmbyLineDb({
+            ...line,
+            name: '线路一',
+            emby_server_id: server.id,
+            emby_server_name: server.server_name,
+        })) return
+
+        // 回到上一步后，即使地址不变，也要先保存类型和代理，再用该 ID 探测。
+        const settings = {...connection, line_id: lineId, server_type: serverType}
+        Object.assign(server, settings)
+        if (savedServer) {
+            if (!await updateEmbyServerDb({id: server.id, ...settings})) return
+        } else if (!await addEmbyServerDb(server)) return
+
         const response = await embyApi.getServerInfo(server.id)
-        let json: {ServerName: string, Id: string} = JSON.parse(response);
-        server.server_name = json['ServerName']
-        server.server_id = json['Id']
-        await updateEmbyServerDb(server);
-        updateEmbyLineServerName(server.id, server.server_name);
-        stepActive.value = stepActive.value + 1;
+        const info = readServerInfo(response)
+        const serverName = info.ServerName || new URL(baseUrl).hostname
+        const serverId = info.Id || server.server_id
+        if (!await updateEmbyServerDb({id: server.id, server_name: serverName, server_id: serverId})) return
+        server.server_name = serverName
+        server.server_id = serverId
+        await updateEmbyLineServerName(server.id, serverName)
+        stepActive.value = 2
     } catch (e) {
         ElMessage.error(String(e))
     } finally {
         addEmbyServerAddrLoading.value = false
     }
 }
+
+function readServerInfo(response: string) {
+    const info: {ServerName?: string | null, Id?: string | null} | null = JSON.parse(response)
+    if (!info?.ServerName && !info?.Id) throw new Error('服务器未返回有效信息')
+    return info
+}
+
 const serverInfoLoading = ref(false)
 function getServerInfo(embyServer: EmbyServer) {
     serverInfoLoading.value = true
-    embyApi.getServerInfo(embyServer.id!).then(async response => {
-        let json: {ServerName: string, Id: string} = JSON.parse(response);
-        embyServer.server_name = json['ServerName']
-        embyServer.server_id = json['Id']
+    embyApi.getServerInfo(embyServer.id!).then(response => {
+        const info = readServerInfo(response)
+        if (info.ServerName) embyServer.server_name = info.ServerName
+        if (info.Id) embyServer.server_id = info.Id
     }).catch(e => ElMessage.error(e)).finally(() => serverInfoLoading.value = false)
 }
 const addEmbyServerAuthLoading = ref(false)
@@ -709,9 +752,11 @@ async function addEmbyServerAuth() {
     }
     updateEmbyLineServerName(dialogEmbyServer.value.id!, dialogEmbyServer.value.server_name!);
     addEmbyServerAuthLoading.value = true
-    login(dialogEmbyServer.value).then(() => {
-        stepActive.value = stepActive.value + 1;
-    }).catch(e => ElMessage.error(e)).finally(() => addEmbyServerAuthLoading.value = false)
+    try {
+        if (await login(dialogEmbyServer.value)) stepActive.value = 3
+    } finally {
+        addEmbyServerAuthLoading.value = false
+    }
 }
 async function reLogin(embyServerConfig: EmbyServer) {
   ElMessageBox.confirm(
@@ -727,40 +772,48 @@ async function reLogin(embyServerConfig: EmbyServer) {
     })
 }
 async function login(embyServerConfig: EmbyServer) {
-    await updateEmbyServerDb(embyServerConfig);
-    return embyApi.authenticateByName(embyServerConfig.id!).then(async response => {
-        let json: {User: {Id: string}, AccessToken: string} = JSON.parse(response);
-        embyServerConfig.auth_token = json['AccessToken']
-        embyServerConfig.user_id = json["User"]['Id']
-        embyServerConfig.disabled = 0
-        await updateEmbyServerDb(embyServerConfig);
+    const id = embyServerConfig.id
+    if (!id || !await updateEmbyServerDb(embyServerConfig)) return false
+    try {
+        const response = await embyApi.authenticateByName(id)
+        const json: {User?: {Id?: string} | null, AccessToken?: string | null} | null = JSON.parse(response)
+        if (!json?.AccessToken || !json.User?.Id) throw new Error('服务器未返回有效的用户或令牌')
+        const auth = {auth_token: json.AccessToken, user_id: json.User.Id, disabled: 0}
+        if (!await updateEmbyServerDb({id, ...auth})) return false
+        Object.assign(embyServerConfig, auth)
         ElMessage.success({
             message: "登录成功"
         })
-    }).catch(e => ElMessage.error('登录失败 ' + e))
+        return true
+    } catch (e) {
+        ElMessage.error('登录失败 ' + e)
+        return false
+    }
 }
 async function saveEditEmbyServer() {
-    const baseUrl = validatedEmbyAddress(serverAddress.value)
-    if (!baseUrl) return
-    dialogEmbyServer.value.base_url = baseUrl
-    await useEmbyLine().getEmbyLine(dialogEmbyServer.value!.line_id!).then(async line => {
-        if (!line) {
-            ElMessage.error('获取正在使用的线路失败')
-            return
-        }
-        line.base_url = dialogEmbyServer.value!.base_url
-        line.reverse_proxy_id = dialogEmbyServer.value!.reverse_proxy_id
-        line.browse_proxy_id = dialogEmbyServer.value!.browse_proxy_id
-        line.play_proxy_id = dialogEmbyServer.value!.play_proxy_id
-        await updateEmbyLineDb(line)
-        if (line.emby_server_name != dialogEmbyServer.value!.server_name) {
-            await updateEmbyLineServerName(dialogEmbyServer.value!.id!, dialogEmbyServer.value!.server_name!);
-        }
-        if (line.id === showServerLine.value.id) {
-            showServerLine.value = line
-        }
-    }).catch(e => ElMessage.error('获取正在使用的线路失败' + e))
-    await updateEmbyServerDb(dialogEmbyServer.value!);
+    const server = dialogEmbyServer.value
+    const serverType = selectedServerType.value
+    const baseUrl = validatedEmbyAddress(serverAddress.value, serverType, server.base_url)
+    if (!baseUrl || !server.id) return
+
+    const lineChanges: EmbyLine = {}
+    if (baseUrl !== server.base_url) lineChanges.base_url = baseUrl
+    if (server.reverse_proxy_id !== editingServer.reverse_proxy_id) lineChanges.reverse_proxy_id = server.reverse_proxy_id
+    if (server.browse_proxy_id !== editingServer.browse_proxy_id) lineChanges.browse_proxy_id = server.browse_proxy_id
+    if (server.play_proxy_id !== editingServer.play_proxy_id) lineChanges.play_proxy_id = server.play_proxy_id
+    if (server.line_id && Object.keys(lineChanges).length > 0) {
+        if (!await updateEmbyLineDb({id: server.line_id, ...lineChanges})) return
+        if (server.line_id === showServerLine.value.id) Object.assign(showServerLine.value, lineChanges)
+    }
+
+    if (!await updateEmbyServerDb({
+        ...server,
+        base_url: baseUrl,
+        server_type: serverType,
+    })) return
+    if (server.server_name && server.server_name !== editingServer.server_name) {
+        await updateEmbyLineServerName(server.id, server.server_name)
+    }
     ElMessage.success({
         message: "保存成功"
     })
@@ -792,6 +845,7 @@ function configLine(embyServer: EmbyServer) {
 const dialogAddLineVisible = ref(false)
 const dialogEmbyServerAddLine = ref<EmbyLine>({})
 const lineAddress = ref(newEmbyAddress())
+const lineServerType = computed(() => getMediaServerType(dialogEmbyServer.value.server_type))
 function addLine() {
     lineAddress.value = newEmbyAddress()
     dialogEmbyServerAddLine.value = {
@@ -830,34 +884,36 @@ function delLine(line: EmbyLine) {
         }).catch(e => ElMessage.error("删除失败" + e))
     })
 }
+const saveLineLoading = ref(false)
 async function savedialogEmbyServerAddLine() {
-    const baseUrl = validatedEmbyAddress(lineAddress.value)
+    if (saveLineLoading.value) return
+    const draft = dialogEmbyServerAddLine.value
+    const baseUrl = validatedEmbyAddress(lineAddress.value, lineServerType.value, draft.base_url)
     if (!baseUrl) return
-    dialogEmbyServerAddLine.value.base_url = baseUrl
-    let savePromise
-    if (dialogEmbyServerAddLine.value.id) {
-        savePromise = updateEmbyLineDb(dialogEmbyServerAddLine.value)
-    } else {
-        dialogEmbyServerAddLine.value.id = generateGuid();
-        savePromise = addEmbyLineDb(dialogEmbyServerAddLine.value)
-    }
-    savePromise.then(async () => {
-        if (dialogEmbyServerAddLine.value.id === dialogEmbyServer.value.line_id) {
-            updateEmbyServerDb({
-                id: dialogEmbyServerAddLine.value.emby_server_id,
-                base_url: dialogEmbyServerAddLine.value.base_url,
-                reverse_proxy_id: dialogEmbyServerAddLine.value.reverse_proxy_id,
-                browse_proxy_id: dialogEmbyServerAddLine.value.browse_proxy_id,
-                play_proxy_id: dialogEmbyServerAddLine.value.play_proxy_id
-            });
+    const line = {...draft, id: draft.id || generateGuid(), base_url: baseUrl}
+    const server = dialogEmbyServer.value
+    saveLineLoading.value = true
+    try {
+        const saved = draft.id ? await updateEmbyLineDb(line) : await addEmbyLineDb(line)
+        if (!saved) return
+
+        if (server.id && line.id === server.line_id) {
+            const connection = {
+                base_url: baseUrl !== draft.base_url ? baseUrl : undefined,
+                reverse_proxy_id: line.reverse_proxy_id,
+                browse_proxy_id: line.browse_proxy_id,
+                play_proxy_id: line.play_proxy_id,
+            }
+            if (Object.values(connection).some(value => value != null) && !await updateEmbyServerDb({id: server.id, ...connection})) return
         }
-        if (dialogEmbyServerAddLine.value.id === showServerLine.value.id) {
-            showServerLine.value = dialogEmbyServerAddLine.value
-        }
+        if (line.id === showServerLine.value.id) showServerLine.value = line
         ElMessage.success({
             message: "保存成功"
         })
-    }).catch(e => ElMessage.error("保存失败" + e)).finally(() => dialogAddLineVisible.value = false)
+        dialogAddLineVisible.value = false
+    } finally {
+        saveLineLoading.value = false
+    }
 }
 async function configLineChange(value: string) {
     useEmbyLine().getEmbyLine(value).then(async line => {

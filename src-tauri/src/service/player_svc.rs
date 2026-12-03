@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, sync::RwLock};
 use tokio_stream::StreamExt;
 
-use crate::{config::{app_state::{AppState, TauriNotify}, http_pool}, controller::{emby_http_ctl::{EmbyEpisodesParam, EmbyItemsParam, EmbyPlaybackInfoParam}, invoke_ctl::PlayVideoParam}, mapper::{emby_server_mapper::{self, EmbyServer}, global_config_mapper::{self, GlobalConfig}, play_history_mapper::{self, PlayHistory}, proxy_server_mapper, reverse_proxy_server_mapper}, service::{axum_svc::{AxumAppState, AxumAppStateEmbyStreamRequest, MediaPlaylistParam}, emby_http_svc::{self, EmbyGetAudioStreamUrlParam, EmbyGetDirectStreamUrlParam, EmbyGetSubtitleStreamUrlParam, EmbyGetVideoStreamUrlParam, EmbyPageList, EmbyPlayingParam, EmbyPlayingProgressParam, EmbyPlayingStoppedParam, EpisodeItem, MediaSource, PlaybackInfo, SeriesItem}, simkl_http_svc, trakt_http_svc::{self, TraktScrobbleParam}, yamtrack_http_svc::{self, YamTrackParam}}, util::{file_util, media_source_util}};
+use crate::{config::{app_state::{AppState, TauriNotify}, http_pool}, controller::{emby_http_ctl::{EmbyEpisodesParam, EmbyItemsParam, EmbyPlaybackInfoParam}, invoke_ctl::PlayVideoParam}, mapper::{emby_server_mapper::{self, EmbyServer}, global_config_mapper::{self, GlobalConfig}, play_history_mapper::{self, PlayHistory}, proxy_server_mapper, reverse_proxy_server_mapper}, service::{axum_svc::{AxumAppState, AxumAppStateEmbyStreamRequest, MediaPlaylistParam}, emby_http_svc::{EmbyGetAudioStreamUrlParam, EmbyGetDirectStreamUrlParam, EmbyGetSubtitleStreamUrlParam, EmbyGetVideoStreamUrlParam, EmbyPageList, EmbyPlayingParam, EmbyPlayingProgressParam, EmbyPlayingStoppedParam, EpisodeItem, MediaSource, PlaybackInfo, SeriesItem}, media_http_svc, simkl_http_svc, trakt_http_svc::{self, TraktScrobbleParam}, yamtrack_http_svc::{self, YamTrackParam}}, util::{file_util, media_source_util}};
 
 pub async fn call_player(body: PlayVideoParam, state: &tauri::State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<(), String> {
     let emby_server = match emby_server_mapper::get_cache(&body.emby_server_id, state).await {
@@ -72,7 +72,7 @@ pub async fn call_player(body: PlayVideoParam, state: &tauri::State<'_, AppState
     let mpv_config_path = mpv_config_dir.join("loemby.mpv.conf");
     file_util::write_file(&mpv_config_path, &mpv_args);
 
-    let episode = match emby_http_svc::items(EmbyItemsParam {
+    let episode = match media_http_svc::items(EmbyItemsParam {
         emby_server_id: body.emby_server_id.clone(),
         item_id: body.item_id.clone(),
     }, &state, true).await {
@@ -82,7 +82,7 @@ pub async fn call_player(body: PlayVideoParam, state: &tauri::State<'_, AppState
 
     let mut episode_playlist = vec![];
     if let Some(series_id) = episode.series_id.clone() {
-        match emby_http_svc::episodes(EmbyEpisodesParam {
+        match media_http_svc::episodes(EmbyEpisodesParam {
             emby_server_id: body.emby_server_id.clone(),
             series_id: series_id,
             season_id: episode.season_id.unwrap(),
@@ -207,7 +207,7 @@ pub async fn play_media(axum_app_state: &AxumAppState, id: &str, media_source_se
     let play_proxy_url = proxy_server_mapper::get_play_proxy_url(emby_server.play_proxy_id.clone(), &app_state).await;
 
     // 获取媒体信息
-    let playback_info = emby_http_svc::playback_info(EmbyPlaybackInfoParam {
+    let playback_info = media_http_svc::playback_info(EmbyPlaybackInfoParam {
         emby_server_id: params.emby_server_id.clone(),
         item_id: params.item_id.clone(),
     }, &app_state).await?;
@@ -266,12 +266,12 @@ pub async fn play_media(axum_app_state: &AxumAppState, id: &str, media_source_se
     let mut video_url = if params.use_direct_link && support_direct_link {
         media_source.path.clone().unwrap()
     } else if let Some(direct_stream_url) = media_source.direct_stream_url.clone() {
-        emby_http_svc::get_direct_stream_url(EmbyGetDirectStreamUrlParam {
+        media_http_svc::get_direct_stream_url(EmbyGetDirectStreamUrlParam {
             emby_server_id: params.emby_server_id.clone(),
             direct_stream_url: direct_stream_url,
         }, &app_state).await?
     } else {
-        emby_http_svc::get_video_stream_url(EmbyGetVideoStreamUrlParam {
+        media_http_svc::get_video_stream_url(EmbyGetVideoStreamUrlParam {
             emby_server_id: params.emby_server_id.clone(),
             item_id: params.item_id.clone(),
             container: media_source.container.clone(),
@@ -350,11 +350,12 @@ async fn playback_process(mut playback_process_param: PlaybackProcessParam) -> a
     // 缓存字幕，作用不止于此，播放前和播放后，获取到的媒体元数据信息不一致（主要是字幕的索引位置变化），导致字幕无法正常显示，所以这里缓存字幕
     for media_stream in &media_source.media_streams {
         if media_stream.type_ == "Subtitle" && media_stream.is_external == Some(true) {
-            let subtitle_url = emby_http_svc::get_subtitle_stream_url(EmbyGetSubtitleStreamUrlParam {
+            let subtitle_url = media_http_svc::get_subtitle_stream_url(EmbyGetSubtitleStreamUrlParam {
                 emby_server_id: params.emby_server_id.clone(),
                 item_id: params.item_id.clone(),
                 media_source_id: media_source.id.clone(),
                 media_source_item_id: media_source.item_id.clone(),
+                delivery_url: media_stream.delivery_url.clone(),
                 media_streams_codec: media_stream.codec.clone(),
                 media_streams_index: media_stream.index,
                 media_streams_is_external: true,
@@ -371,7 +372,7 @@ async fn playback_process(mut playback_process_param: PlaybackProcessParam) -> a
             tokio::spawn(async move {
                 async fn download_subtitle_file(subtitle_url: String, cache_file_path: PathBuf, play_proxy_url: Option<String>, emby_server: EmbyServer, app_state: tauri::State<'_, AppState>, cache_file_tmp_path: PathBuf) -> anyhow::Result<()> {
                     let client = http_pool::get_image_http_client(play_proxy_url.clone(), &app_state).await?;
-                    let headers = emby_http_svc::emby_request_headers(&emby_server);
+                    let headers = media_http_svc::authorization_headers(&emby_server);
                     let builder = client
                         .get(subtitle_url.clone())
                         .headers(headers);
@@ -579,7 +580,7 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
     let sender = sender.clone().unwrap();
     
     // 本地播放历史记录
-    let episode = match emby_http_svc::items(EmbyItemsParam {
+    let episode = match media_http_svc::items(EmbyItemsParam {
         emby_server_id: params.emby_server_id.clone(),
         item_id: params.item_id.clone(),
     }, &app_state, true).await {
@@ -682,10 +683,12 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
             continue;
         }
         if media_stream.type_ == "Audio" {
-            let mut audio_url = emby_http_svc::get_audio_stream_url(EmbyGetAudioStreamUrlParam {
+            let mut audio_url = media_http_svc::get_audio_stream_url(EmbyGetAudioStreamUrlParam {
                 emby_server_id: params.emby_server_id.clone(),
                 item_id: params.item_id.clone(),
                 media_source_item_id: media_source.item_id.clone(),
+                media_source_id: Some(media_source.id.clone()),
+                play_session_id: Some(playback_info.play_session_id.clone()),
                 media_streams_codec: media_stream.codec.clone(),
                 media_streams_index: media_stream.index,
                 media_streams_is_external: true,
@@ -701,11 +704,12 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
             sender.write().await.flush().await?;
             tracing::debug!("MPV IPC Command audio-add: {}", command);
         } else if media_stream.type_ == "Subtitle" {
-            let mut subtitle_url = emby_http_svc::get_subtitle_stream_url(EmbyGetSubtitleStreamUrlParam {
+            let mut subtitle_url = media_http_svc::get_subtitle_stream_url(EmbyGetSubtitleStreamUrlParam {
                 emby_server_id: params.emby_server_id.clone(),
                 item_id: params.item_id.clone(),
                 media_source_id: media_source.id.clone(),
                 media_source_item_id: media_source.item_id.clone(),
+                delivery_url: media_stream.delivery_url.clone(),
                 media_streams_codec: media_stream.codec.clone(),
                 media_streams_index: media_stream.index,
                 media_streams_is_external: true,
@@ -850,7 +854,7 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
     tracing::debug!("init mpv play info finished");
     
     // emby开始播放api
-    let res = emby_http_svc::playing(EmbyPlayingParam {
+    let res = media_http_svc::playing(EmbyPlayingParam {
         emby_server_id: params.emby_server_id.clone(),
         item_id: params.item_id.clone(),
         media_source_id: media_source.id.clone(),
@@ -889,7 +893,7 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
 
     // trakt 开始播放
     let series = if let Some(series_id) = episode.series_id.clone() {
-        match emby_http_svc::items(EmbyItemsParam {
+        match media_http_svc::items(EmbyItemsParam {
             emby_server_id: params.emby_server_id.clone(),
             item_id: series_id,
         }, &app_state, true).await {
@@ -924,7 +928,7 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
 
     // simkl 开始播放
     let series = if let Some(series_id) = episode.series_id.clone() {
-        match emby_http_svc::items(EmbyItemsParam {
+        match media_http_svc::items(EmbyItemsParam {
             emby_server_id: params.emby_server_id.clone(),
             item_id: series_id,
         }, &app_state, true).await {
@@ -1011,7 +1015,7 @@ async fn save_playback_progress(playback_process_param: &PlaybackProcessParam, l
     let position_ticks = (last_record_position * Decimal::from_i64(1000_0000).unwrap()).to_u64().unwrap();
     let state = app_handle.state::<AppState>();
     if playback_status == PlayingProgressEnum::Playing {
-        emby_http_svc::playing_progress(EmbyPlayingProgressParam {
+        media_http_svc::playing_progress(EmbyPlayingProgressParam {
             emby_server_id: params.emby_server_id.clone(),
             item_id: params.item_id.clone(),
             media_source_id: media_source.id.clone(),
@@ -1133,7 +1137,7 @@ async fn save_playback_progress(playback_process_param: &PlaybackProcessParam, l
     }
 
     // Emby 播放停止
-    let res = emby_http_svc::playing_stopped(EmbyPlayingStoppedParam {
+    let res = media_http_svc::playing_stopped(EmbyPlayingStoppedParam {
         emby_server_id: params.emby_server_id.clone(),
         item_id: params.item_id.clone(),
         media_source_id: media_source.id.clone(),

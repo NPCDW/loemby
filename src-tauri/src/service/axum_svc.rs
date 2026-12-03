@@ -6,7 +6,7 @@ use tauri::{Emitter, Manager};
 use tokio::{fs::File, io::AsyncWriteExt, sync::RwLock};
 use tokio_util::codec::{BytesCodec, FramedRead};
 use tokio_stream::StreamExt;
-use crate::{config::{app_state::{AppState, TauriNotify}, http_pool}, mapper::{emby_server_mapper, global_config_mapper, proxy_server_mapper, reverse_proxy_server_mapper}, service::{emby_http_svc, player_svc, simkl_http_svc::{self, SimklHttpTokenParam}, trakt_http_svc::{self, TraktHttpTokenParam}}};
+use crate::{config::{app_state::{AppState, TauriNotify}, http_pool}, mapper::{emby_server_mapper, global_config_mapper, proxy_server_mapper, reverse_proxy_server_mapper}, service::{media_http_svc, player_svc, simkl_http_svc::{self, SimklHttpTokenParam}, trakt_http_svc::{self, TraktHttpTokenParam}}};
 
 pub async fn init_axum_svc(axum_app_state: Arc<RwLock<Option<AxumAppState>>>, app_handle: tauri::AppHandle) -> anyhow::Result<()> {
     let addr = SocketAddr::from(([127, 0, 0, 1], 0));
@@ -192,7 +192,7 @@ async fn stream(headers: axum::http::HeaderMap, State(axum_app_state): State<Arc
     };
     let proxy_url = proxy_server_mapper::get_play_proxy_url(emby_server.play_proxy_id.clone(), &app_state).await;
     let client = http_pool::get_stream_http_client(proxy_url, &app_state).await.unwrap();
-    let mut request_headers = emby_http_svc::emby_request_headers(&emby_server);
+    let mut request_headers = media_http_svc::authorization_headers(&emby_server);
     if let Some(range) = headers.get(axum::http::header::RANGE) {
         request_headers.insert(axum::http::header::RANGE, range.clone());
     }
@@ -436,7 +436,7 @@ async fn subtitle(headers: axum::http::HeaderMap, State(axum_app_state): State<A
             axum::body::Body::new(format!("http连接池获取失败 {}", err))
         ).into_response(),
     };
-    let request_headers = emby_http_svc::emby_request_headers(&emby_server);
+    let request_headers = media_http_svc::authorization_headers(&emby_server);
     let res = client
         .get(url)
         .headers(request_headers.clone())
@@ -480,7 +480,7 @@ async fn image_emby(State(axum_app_state): State<Arc<RwLock<Option<AxumAppState>
         ).into_response(),
     };
     let proxy_url = proxy_server_mapper::get_browse_proxy_url(emby_server.browse_proxy_id.clone(), &state).await;
-    let image_url = match emby_http_svc::get_image_url(&param.emby_server_id, &param.item_id, &param.image_type, &state).await {
+    let image_url = match media_http_svc::get_image_url(&param.emby_server_id, &param.item_id, &param.image_type, &state).await {
         Ok(url) => url,
         Err(_) => return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
@@ -554,7 +554,7 @@ async fn image(axum_app_state: AxumAppState, param: ImageParam, emby_server: Opt
         ).into_response(),
     };
     let request_headers = if let Some(emby_server) = emby_server {
-        emby_http_svc::emby_request_headers(emby_server)
+        media_http_svc::authorization_headers(emby_server)
     } else {
         let mut headers = axum::http::HeaderMap::new();
         headers.insert(axum::http::header::USER_AGENT, HeaderValue::from_static(concat!("loemby/", env!("CARGO_PKG_VERSION"))));

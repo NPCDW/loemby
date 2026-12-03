@@ -564,6 +564,8 @@ pub struct EmbyGetAudioStreamUrlParam {
     pub emby_server_id: String,
     pub item_id: String,
     pub media_source_item_id: Option<String>,
+    pub media_source_id: Option<String>,
+    pub play_session_id: Option<String>,
     pub media_streams_codec: Option<String>,
     pub media_streams_index: u32,
     pub media_streams_is_external: bool,
@@ -589,6 +591,7 @@ pub struct EmbyGetSubtitleStreamUrlParam {
     pub item_id: String,
     pub media_source_id: String,
     pub media_source_item_id: Option<String>,
+    pub delivery_url: Option<String>,
     pub media_streams_codec: Option<String>,
     pub media_streams_index: u32,
     pub media_streams_is_external: bool,
@@ -736,6 +739,9 @@ pub struct MediaStream {
 
     #[serde(rename = "DisplayLanguage")]
     pub display_language: Option<String>,
+
+    #[serde(rename = "DeliveryUrl", skip_serializing_if = "Option::is_none")]
+    pub delivery_url: Option<String>,
 
     #[serde(rename = "Title")]
     pub title: Option<String>,

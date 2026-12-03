@@ -6,14 +6,16 @@
         </el-select>
         <el-input v-model="address.hostname" aria-label="域名" placeholder="域名" @paste.prevent="pasteAddress" />
         <el-input v-model="address.port" aria-label="端口" placeholder="端口" inputmode="numeric" />
-        <el-input v-model="address.path" aria-label="路径" placeholder="路径" />
+        <el-input v-model="address.path" aria-label="路径" :placeholder="defaultEmbyPath(serverType)" />
     </div>
 </template>
 
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
-import { parsePastedEmbyAddress, type EmbyAddress } from '../util/emby_address'
+import type { MediaServerType } from '../store/db/embyServer'
+import { defaultEmbyPath, parsePastedEmbyAddress, type EmbyAddress } from '../util/emby_address'
 
+defineProps<{serverType: MediaServerType}>()
 const address = defineModel<EmbyAddress>({ required: true })
 
 function pasteAddress(event: ClipboardEvent) {
