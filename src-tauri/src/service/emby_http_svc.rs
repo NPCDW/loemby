@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     config::{app_state::AppState, http_pool},
-    controller::emby_http_ctl::{EmbyAuthenticateByNameParam, EmbyCountParam, EmbyEpisodesParam, EmbyGetContinuePlayListParam, EmbyGetFavoriteListParam, EmbyGetMediaLibraryChildLatestParam, EmbyGetMediaLibraryChildParam, EmbyGetMediaLibraryListParam, EmbyGetServerInfoParam, EmbyHideFromResumeParam, EmbyItemsParam, EmbyLogoutParam, EmbyNextUpParam, EmbyPlaybackInfoParam, EmbyPlayedParam, EmbySearchParam, EmbySeasonsParam, EmbyStarParam, EmbyUnplayedParam, EmbyUnstarParam},
+    controller::emby_http_ctl::{EmbyAuthenticateByNameParam, EmbyCountParam, EmbyEpisodesParam, EmbyGetContinuePlayListParam, EmbyGetFavoriteListParam, EmbyGetMediaLibraryChildLatestParam, EmbyGetMediaLibraryChildParam, EmbyGetMediaLibraryListParam, EmbyGetServerInfoParam, EmbyHideFromResumeParam, EmbyItemsParam, EmbyLogoutParam, EmbyPlayedParam, EmbySearchParam, EmbySeasonsParam, EmbyStarParam, EmbyUnplayedParam, EmbyUnstarParam},
     mapper::{emby_server_mapper, global_config_mapper, proxy_server_mapper}
 };
 
@@ -206,22 +206,6 @@ pub async fn get_favorite_list(param: EmbyGetFavoriteListParam, state: &tauri::S
     send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("get_favorite_list", "收藏列表")).await
 }
 
-pub async fn next_up(param: EmbyNextUpParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
-    let emby_server = match emby_server_mapper::get_cache(&param.emby_server_id, state).await {
-        Some(emby_server) => emby_server,
-        None => return Err(anyhow::anyhow!("emby_server not found")),
-    };
-    let mut url = url::Url::parse(&join_emby_url(emby_server.reverse_base_url.as_deref().unwrap(), "Shows/NextUp"))?;
-    url.query_pairs_mut()
-        .append_pair("Fields", "AlternateMediaSources,MediaSources")
-        .append_pair("UserId", &emby_server.user_id.clone().unwrap())
-        .append_pair("SeriesId", &param.series_id)
-        .append_pair("StartIndex", &param.start_index.to_string())
-        .append_pair("Limit", &param.limit.to_string());
-    let headers = emby_request_headers(&emby_server);
-    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("next_up", "接下来播放的剧集")).await
-}
-
 pub async fn get_media_library_list(param: EmbyGetMediaLibraryListParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
     let emby_server = match emby_server_mapper::get_cache(&param.emby_server_id, state).await {
         Some(emby_server) => emby_server,
@@ -319,6 +303,12 @@ pub async fn episodes(param: EmbyEpisodesParam, state: &tauri::State<'_, AppStat
     if let Some(start_item_id) = param.start_item_id { url.query_pairs_mut().append_pair("StartItemId", &start_item_id.to_string()); };
     let headers = emby_request_headers(&emby_server);
     send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("episodes", "季下的剧列表")).await
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct EmbyPlaybackInfoParam {
+    pub emby_server_id: String,
+    pub item_id: String,
 }
 
 pub async fn playback_info(param: EmbyPlaybackInfoParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
@@ -590,7 +580,6 @@ pub struct EmbyGetSubtitleStreamUrlParam {
     pub emby_server_id: String,
     pub item_id: String,
     pub media_source_id: String,
-    pub media_source_item_id: Option<String>,
     pub delivery_url: Option<String>,
     pub media_streams_codec: Option<String>,
     pub media_streams_index: u32,
@@ -621,15 +610,13 @@ pub async fn get_image_url(emby_server_id: &str, item_id: &str, image_type: &str
 }
 
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct EmbyPageList<T> {
-    #[serde(rename = "TotalRecordCount")]
-    pub total_record_count: u32,
     #[serde(rename = "Items")]
     pub items: Vec<T>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct EpisodeItem {
     #[serde(rename = "Id")]
     pub id: String,
@@ -643,8 +630,6 @@ pub struct EpisodeItem {
     pub series_name: Option<String>,
     #[serde(rename = "SeasonId")]
     pub season_id: Option<String>,
-    #[serde(rename = "SeasonName")]
-    pub season_name: Option<String>,
     #[serde(rename = "ProviderIds")]
     pub provider_ids: Option<HashMap<String, String>>,
     #[serde(rename = "ExternalUrls")]
@@ -657,14 +642,8 @@ pub struct EpisodeItem {
     pub production_year: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct SeriesItem {
-    #[serde(rename = "Id")]
-    pub id: String,
-    #[serde(rename = "Name")]
-    pub name: String,
-    #[serde(rename = "Type")]
-    pub type_: String,
     #[serde(rename = "ProviderIds")]
     pub provider_ids: Option<HashMap<String, String>>,
     #[serde(rename = "ExternalUrls")]
@@ -672,15 +651,13 @@ pub struct SeriesItem {
 }
 
 // 定义外部链接结构体
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct ExternalUrl {
     #[serde(rename = "Url")]
     pub url: String,
-    #[serde(rename = "Name")]
-    pub name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct PlaybackInfo {
     #[serde(rename = "PlaySessionId")]
     pub play_session_id: String,
@@ -692,7 +669,7 @@ pub struct PlaybackInfo {
     pub error_code: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct MediaSource {
     #[serde(rename = "Id")]
     pub id: String,
@@ -702,9 +679,6 @@ pub struct MediaSource {
 
     #[serde(rename = "Name")]
     pub name: String,
-
-    #[serde(rename = "RunTimeTicks")]
-    pub run_time_ticks: Option<u64>,
 
     #[serde(rename = "Size")]
     pub size: Option<u64>,
@@ -729,7 +703,7 @@ pub struct MediaSource {
 
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct MediaStream {
     #[serde(rename = "Codec")]
     pub codec: Option<String>,
@@ -740,14 +714,8 @@ pub struct MediaStream {
     #[serde(rename = "DisplayLanguage")]
     pub display_language: Option<String>,
 
-    #[serde(rename = "DeliveryUrl", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "DeliveryUrl")]
     pub delivery_url: Option<String>,
-
-    #[serde(rename = "Title")]
-    pub title: Option<String>,
-
-    #[serde(rename = "BitRate")]
-    pub bit_rate: Option<u32>,
 
     #[serde(rename = "Height")]
     pub height: Option<u32>, // 有些媒体流（如音频）可能没有高度
@@ -757,9 +725,6 @@ pub struct MediaStream {
 
     #[serde(rename = "Type")]
     pub type_: String,
-
-    #[serde(rename = "Language")]
-    pub language: Option<String>,
 
     #[serde(rename = "Index")]
     pub index: u32,

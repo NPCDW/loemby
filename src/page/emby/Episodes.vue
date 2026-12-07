@@ -330,7 +330,6 @@ const videoSelect = ref(-1)
 const audioSelect = ref(-1)
 const subtitleSelect = ref(-1)
 const displayTimeLength = ref('')
-const runTimeTicks = ref(0)
 
 let autoSelection: MediaSelection | undefined
 let playlistPlayback = { manualSelection: readPlaylistSelection() }
@@ -426,7 +425,6 @@ function playbackVersionChange(versionId: number) {
     videoOptions.value = []
     audioOptions.value = []
     subtitleOptions.value = []
-    runTimeTicks.value = currentMediaSource.RunTimeTicks
     displayTimeLength.value = secondsToHMS(currentMediaSource.RunTimeTicks / 1000_0000)
     let videoIndex = 0
     let audioIndex = 0
@@ -1147,40 +1145,6 @@ updateCurrentEpisodes()
 .eps-external-name {
     font-size: 11px;
     color: var(--el-text-color-secondary, #909399);
-}
-
-/* ===== 接下来 ===== */
-.eps-nextup-card {
-    margin-top: 4px;
-}
-
-.eps-section-title {
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--el-text-color-primary, #dcdfe6);
-}
-
-.eps-section-desc {
-    font-size: 12px;
-    color: var(--el-text-color-secondary, #909399);
-    padding-left: 11px;
-}
-
-.eps-nextup-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.eps-nextup-list {
-    display: flex;
-    flex-wrap: wrap;
-    flex-direction: row;
-}
-
-.eps-nextup-pagination {
-    margin-top: 8px;
-    justify-content: flex-end;
 }
 
 /* ===== 骨架屏：与真实结构 1:1 对齐，加载完成只替换内容不位移 =====

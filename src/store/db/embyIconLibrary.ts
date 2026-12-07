@@ -2,10 +2,6 @@ import { defineStore } from 'pinia';
 import { invoke } from '@tauri-apps/api/core';
 
 export const useEmbyIconLibrary = defineStore('embyIconLibrary', () => {
-    async function getEmbyIconLibrary(id: string): Promise<EmbyIconLibrary> {
-        return invoke('get_emby_icon_library', {id});
-    }
-
     async function listAllEmbyIconLibrary(): Promise<EmbyIconLibrary[]> {
         return invoke('list_all_emby_icon_library');
     }
@@ -22,7 +18,7 @@ export const useEmbyIconLibrary = defineStore('embyIconLibrary', () => {
         return invoke('delete_emby_icon_library', {id: id});
     }
 
-    return { getEmbyIconLibrary, delEmbyIconLibrary, addEmbyIconLibrary, updateEmbyIconLibrary, listAllEmbyIconLibrary }
+    return { delEmbyIconLibrary, addEmbyIconLibrary, updateEmbyIconLibrary, listAllEmbyIconLibrary }
 })
 
 export interface EmbyIconLibrary {

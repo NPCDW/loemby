@@ -28,22 +28,6 @@ pub async fn get_by_id(id: String, pool: &DbPool) -> anyhow::Result<Option<EmbyL
     anyhow::Ok(res)
 }
 
-pub async fn list_emby_server_line(
-    emby_server_id: String,
-    pool: &DbPool,
-) -> anyhow::Result<Vec<EmbyLine>> {
-    let res = db_fetch_all!(
-        pool,
-        |qb| {
-            qb.push("select * from emby_line where emby_server_id = ");
-            qb.push_bind(emby_server_id);
-        },
-        EmbyLine
-    )?;
-    tracing::debug!("sqlx: 查询单个emby所有线路: {:?}", res);
-    anyhow::Ok(res)
-}
-
 pub async fn list_all(pool: &DbPool) -> anyhow::Result<Vec<EmbyLine>> {
     let res = db_fetch_all!(
         pool,

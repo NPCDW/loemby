@@ -5,12 +5,8 @@ body {
 }
 
 :root {
-    --title-bar-height: 40px;
-    --nav-menu-width: 63px;
     /* 统一背景色：侧边栏、状态栏、内容区与窗口底色保持一致 */
     --loemby-surface-color: #1d1d1d;
-    /* 兼容旧变量名 */
-    --dark-background-color: var(--loemby-surface-color);
 }
 
 /* 全局页面底色：窗口内不出现纯黑区域 */
@@ -192,18 +188,6 @@ img[lazy=loading]::before {
     box-shadow: none;
 }
 
-/* 竖版封面占位（115x160）：与真实竖版封面比例一致 */
-.skeleton-cover-portrait {
-    border-radius: 8px;
-    overflow: hidden;
-}
-
-/* 横版封面占位（267x150）：与真实横版封面比例一致 */
-.skeleton-cover-landscape {
-    border-radius: 8px;
-    overflow: hidden;
-}
-
 /* 继续观看卡片占位：对齐 .episode-card 结构（180 高 / 10px 圆角 / 120px 封面） */
 .skeleton-episode-card {
     display: flex;
@@ -212,22 +196,4 @@ img[lazy=loading]::before {
     overflow: hidden;
     background-color: var(--el-fill-color-blank, #1d1d1d);
     border: 1px solid var(--el-border-color-lighter, #2e3034);
-}
-
-.skeleton-episode-card .skeleton-episode-cover {
-    flex: 0 0 120px;
-    height: 100%;
-}
-
-.skeleton-episode-card .skeleton-episode-cover .el-skeleton__item {
-    border-radius: 10px;
-    height: 100%;
-}
-
-.skeleton-episode-card .skeleton-episode-info {
-    flex: 1;
-    padding: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
 }

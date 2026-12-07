@@ -1,5 +1,4 @@
 import { listen } from '@tauri-apps/api/event';
-import _ from 'lodash';
 import { defineStore } from 'pinia'
 import { ElLink, ElMessage, ElMessageBox, ElNotification } from 'element-plus';
 import { h, ref, VNode } from 'vue';
@@ -262,10 +261,10 @@ export const useNotifyCenter = defineStore('notifyCenter', () => {
         router.push('/nav/emby/' + embyServerId + '/series/' + seriesId)
     }
 
-    return { listen_tauri_notify, push, notifyMessages }
+    return { listen_tauri_notify, notifyMessages }
 })
 
-export type TauriNotify = {
+type TauriNotify = {
     event_type: string;
     message_type: string;
     title?: string;
@@ -273,7 +272,7 @@ export type TauriNotify = {
     datetime?: string;
 };
 
-export interface NotifyMessage {
+interface NotifyMessage {
     id: string,
     username: string,
     datetime: string,
@@ -293,7 +292,7 @@ export interface PlaybackNotifyParam {
     event: string;
 }
 
-export interface DownloadNotifyParam {
+interface DownloadNotifyParam {
     title: string;
     url: string;
 }

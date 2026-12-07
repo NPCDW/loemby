@@ -21,11 +21,5 @@ export const useEventBus = defineStore('eventBus', () => {
         }
     }
 
-    function off(name: string) {
-        if (eventList.value[name]) {
-            delete eventList.value[name];
-        }
-    }
-
-    return { on, emit, off, remove }
+    return { on, emit, remove }
 })

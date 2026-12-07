@@ -13,7 +13,6 @@ import {useRuntimeConfig} from "./store/runtimeConfig.ts";
 import { useNotifyCenter } from './store/notifyCenter.ts'
 import { useGlobalConfig } from './store/db/globalConfig.ts'
 import { useProxyServer } from './store/db/proxyServer.ts'
-import { useReverseProxyServer } from './store/db/reverseProxyServer.ts'
 import { useEmbyServer } from './store/db/embyServer.ts'
 
 const app = createApp(App)
@@ -30,7 +29,6 @@ app.mount('#app')
 
 useGlobalConfig().initCache()
 useProxyServer().initCache()
-useReverseProxyServer().initCache()
 useNotifyCenter().listen_tauri_notify()
 useEmbyServer().listenEmbyServerChange()
 void updater_util.checkUpdate()

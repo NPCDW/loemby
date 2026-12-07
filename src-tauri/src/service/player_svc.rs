@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, sync::RwLock};
 use tokio_stream::StreamExt;
 
-use crate::{config::{app_state::{AppState, TauriNotify}, http_pool}, controller::{emby_http_ctl::{EmbyEpisodesParam, EmbyItemsParam, EmbyPlaybackInfoParam}, invoke_ctl::PlayVideoParam}, mapper::{emby_server_mapper::{self, EmbyServer}, global_config_mapper::{self, GlobalConfig}, play_history_mapper::{self, PlayHistory}, proxy_server_mapper, reverse_proxy_server_mapper}, service::{axum_svc::{AxumAppState, AxumAppStateEmbyStreamRequest, MediaPlaylistParam}, emby_http_svc::{EmbyGetAudioStreamUrlParam, EmbyGetDirectStreamUrlParam, EmbyGetSubtitleStreamUrlParam, EmbyGetVideoStreamUrlParam, EmbyPageList, EmbyPlayingParam, EmbyPlayingProgressParam, EmbyPlayingStoppedParam, EpisodeItem, MediaSource, PlaybackInfo, SeriesItem}, media_http_svc, simkl_http_svc, trakt_http_svc::{self, TraktScrobbleParam}, yamtrack_http_svc::{self, YamTrackParam}}, util::{file_util, media_source_util}};
+use crate::{config::{app_state::{AppState, TauriNotify}, http_pool}, controller::{emby_http_ctl::{EmbyEpisodesParam, EmbyItemsParam}, invoke_ctl::PlayVideoParam}, mapper::{emby_server_mapper::{self, EmbyServer}, global_config_mapper::{self, GlobalConfig}, play_history_mapper::{self, PlayHistory}, proxy_server_mapper, reverse_proxy_server_mapper}, service::{axum_svc::{AxumAppState, AxumAppStateEmbyStreamRequest, MediaPlaylistParam}, emby_http_svc::{EmbyGetAudioStreamUrlParam, EmbyGetDirectStreamUrlParam, EmbyGetSubtitleStreamUrlParam, EmbyGetVideoStreamUrlParam, EmbyPageList, EmbyPlaybackInfoParam, EmbyPlayingParam, EmbyPlayingProgressParam, EmbyPlayingStoppedParam, EpisodeItem, MediaSource, PlaybackInfo, SeriesItem}, media_http_svc, simkl_http_svc, trakt_http_svc::{self, TraktScrobbleParam}, yamtrack_http_svc::{self, YamTrackParam}}, util::{file_util, media_source_util}};
 
 pub async fn call_player(body: PlayVideoParam, state: &tauri::State<'_, AppState>, app_handle: tauri::AppHandle) -> Result<(), String> {
     let emby_server = match emby_server_mapper::get_cache(&body.emby_server_id, state).await {
@@ -354,7 +354,6 @@ async fn playback_process(mut playback_process_param: PlaybackProcessParam) -> a
                 emby_server_id: params.emby_server_id.clone(),
                 item_id: params.item_id.clone(),
                 media_source_id: media_source.id.clone(),
-                media_source_item_id: media_source.item_id.clone(),
                 delivery_url: media_stream.delivery_url.clone(),
                 media_streams_codec: media_stream.codec.clone(),
                 media_streams_index: media_stream.index,
@@ -708,7 +707,6 @@ async fn play_info_init(playback_process_param: &PlaybackProcessParam) -> anyhow
                 emby_server_id: params.emby_server_id.clone(),
                 item_id: params.item_id.clone(),
                 media_source_id: media_source.id.clone(),
-                media_source_item_id: media_source.item_id.clone(),
                 delivery_url: media_stream.delivery_url.clone(),
                 media_streams_codec: media_stream.codec.clone(),
                 media_streams_index: media_stream.index,
@@ -1184,16 +1182,13 @@ enum PlayingProgressEnum {
     Playing,
 }
 
-#[derive(Clone, Serialize, Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug)]
 struct MpvIpcResponse<'a> {
     event: Option<&'a str>,    // 事件 end-file | audio-reconfig | video-reconfig | playback-restart | client-message | seek | file-loaded
     data: Option<serde_json::Value>,    // 获取播放进度时，返回秒
     request_id: Option<u32>,    // 请求ID，可以自定义传入，响应时会返回该ID
     id: Option<u32>,    // 观测ID，可以自定义传入，属性发生变化时会返回该ID
     reason: Option<&'a str>,    // quit | stop | eof | error | redirect
-    playlist_entry_id: Option<u32>,    // 播放列表条目ID，从1开始
-    error: Option<&'a str>,     // success | property unavailable
-    file_error: Option<&'a str>,    // 错误原因 loading failed
 }
 
 #[derive(Clone, Serialize)]

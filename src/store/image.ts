@@ -85,5 +85,5 @@ export const useImage = defineStore('image', () => {
         return `http://127.0.0.1:${port}/image/icon?image_url=${encodeURIComponent(icon_url)}`;
     }
 
-    return { images, loadImage, loadIcon, loadLogo, loadCover, loadParentCover }
+    return { images, loadIcon, loadLogo, loadCover, loadParentCover }
 })

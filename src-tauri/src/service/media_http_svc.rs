@@ -7,7 +7,8 @@ use crate::{
 use super::{
     emby_http_svc::{
         self, EmbyGetAudioStreamUrlParam, EmbyGetDirectStreamUrlParam, EmbyGetSubtitleStreamUrlParam,
-        EmbyGetVideoStreamUrlParam, EmbyPlayingParam, EmbyPlayingProgressParam, EmbyPlayingStoppedParam,
+        EmbyGetVideoStreamUrlParam, EmbyPlaybackInfoParam, EmbyPlayingParam, EmbyPlayingProgressParam,
+        EmbyPlayingStoppedParam,
     },
     jellyfin_http_svc as jellyfin,
 };
@@ -93,16 +94,6 @@ pub async fn get_favorite_list(
         jellyfin::send_jellyfin_request(request, &server, state).await
     } else {
         emby_http_svc::get_favorite_list(param, state).await
-    }
-}
-
-pub async fn next_up(param: EmbyNextUpParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
-    let server = get_server(&param.emby_server_id, state).await?;
-    if is_jellyfin(&server) {
-        let request = jellyfin::next_up(&server, param)?;
-        jellyfin::send_jellyfin_request(request, &server, state).await
-    } else {
-        emby_http_svc::next_up(param, state).await
     }
 }
 

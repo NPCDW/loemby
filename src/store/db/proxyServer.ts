@@ -65,7 +65,7 @@ export const useProxyServer = defineStore('proxyServer', () => {
         })
     }
 
-    return { getProxyServer, delProxyServer, addProxyServer, updateProxyServer, listAllProxyServer, initCache, refreshCache, getProxyServerName }
+    return { delProxyServer, addProxyServer, updateProxyServer, listAllProxyServer, initCache, getProxyServerName }
 })
 
 export interface ProxyServer {

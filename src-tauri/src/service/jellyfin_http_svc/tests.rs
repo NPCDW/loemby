@@ -280,7 +280,6 @@ fn media_urls_preserve_base_path_and_encode_stream_ids() {
             emby_server_id: "local".into(),
             item_id: ITEM_ID.into(),
             media_source_id: "source/1".into(),
-            media_source_item_id: None,
             delivery_url: None,
             media_streams_codec: Some("ass".into()),
             media_streams_index: 2,

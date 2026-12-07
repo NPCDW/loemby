@@ -1947,38 +1947,9 @@ handlePaneChange()
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
     font-size: 13px;
     line-height: 1.5;
-    background-color: var(--el-fill-color-light, #262727);
-    border-color: var(--el-border-color-lighter, #363637);
-    color: var(--el-text-color-regular, #cfd3dc);
     border-radius: 6px;
     padding: 10px 12px;
     transition: border-color 0.2s ease, background-color 0.2s ease;
-}
-
-.mono-textarea :deep(.el-textarea__inner::placeholder) {
-    color: var(--el-text-color-placeholder, #8d9095);
-}
-
-.mono-textarea :deep(.el-textarea__inner:hover) {
-    border-color: var(--el-border-color, #4c4d4f);
-}
-
-.mono-textarea :deep(.el-textarea__inner:focus) {
-    border-color: var(--el-color-primary, #409eff);
-    background-color: var(--el-fill-color, #303030);
-}
-
-/* 禁用态：贴合卡片底色，避免大块亮灰突兀 */
-.mono-textarea :deep(.el-textarea.is-disabled .el-textarea__inner),
-.mono-textarea :deep(.el-textarea__inner:disabled) {
-    background-color: var(--el-fill-color-lighter, #1d1d1d);
-    border-color: var(--el-border-color-extra-light, #2b2b2c);
-    color: var(--el-text-color-disabled, #6c6e72);
-}
-
-.mono-textarea :deep(.el-textarea.is-disabled .el-textarea__inner::placeholder),
-.mono-textarea :deep(.el-textarea__inner:disabled::placeholder) {
-    color: var(--el-text-color-disabled, #6c6e72);
 }
 
 /* 表格卡片容器 */

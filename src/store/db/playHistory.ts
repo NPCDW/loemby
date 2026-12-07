@@ -6,23 +6,11 @@ export const usePlayHistory = defineStore('playHistory', () => {
         return invoke('page_play_history', {body});
     }
 
-    async function getPlayHistory(emby_server_id: string, item_id: string): Promise<PlayHistory> {
-        return invoke('get_play_history', {body: {emby_server_id, item_id}});
-    }
-
-    async function addPlayHistory(playHistory: PlayHistory): Promise<number> {
-        return invoke('add_play_history', {body: playHistory});
-    }
-
     async function updatePlayHistory(playHistory: PlayHistory): Promise<number> {
         return invoke('update_play_history', {body: playHistory});
     }
 
-    async function cancelPinned(emby_server_id: string, series_id: string): Promise<number> {
-        return invoke('cancel_pinned_play_history', {body: {emby_server_id, series_id}});
-    }
-
-    return { getPlayHistory, addPlayHistory, updatePlayHistory, pagePlayHistory, cancelPinned }
+    return { updatePlayHistory, pagePlayHistory }
 })
 
 export interface PlayHistory {

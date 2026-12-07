@@ -8,7 +8,7 @@ use crate::{
     config::{app_state::AppState, http_pool},
     controller::emby_http_ctl::{
         EmbyEpisodesParam, EmbyGetContinuePlayListParam, EmbyGetFavoriteListParam, EmbyGetMediaLibraryChildLatestParam,
-        EmbyGetMediaLibraryChildParam, EmbyNextUpParam, EmbySearchParam,
+        EmbyGetMediaLibraryChildParam, EmbySearchParam,
     },
     mapper::{emby_server_mapper::EmbyServer, proxy_server_mapper},
 };
@@ -219,16 +219,6 @@ pub(super) fn get_favorite_list(server: &EmbyServer, param: EmbyGetFavoriteListP
         .append_pair("includeItemTypes", "Episode,Series,Movie,Season")
         .append_pair("fields", "MediaSources,Overview")
         .append_pair("enableUserData", "true");
-    append_pagination(&mut request.url, Some(param.start_index), Some(param.limit))?;
-    Ok(request)
-}
-
-pub(super) fn next_up(server: &EmbyServer, param: EmbyNextUpParam) -> anyhow::Result<Request> {
-    let mut request = items_request(server, &["Shows", "NextUp"])?;
-    if !param.series_id.is_empty() {
-        request.url.query_pairs_mut().append_pair("seriesId", &param.series_id);
-    }
-    request.url.query_pairs_mut().append_pair("fields", "MediaSources").append_pair("enableUserData", "true");
     append_pagination(&mut request.url, Some(param.start_index), Some(param.limit))?;
     Ok(request)
 }

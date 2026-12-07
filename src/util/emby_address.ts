@@ -10,7 +10,7 @@ export interface EmbyAddress {
     path: string
 }
 
-export const DEFAULT_EMBY_PATH = '/emby'
+const DEFAULT_EMBY_PATH = '/emby'
 
 export function defaultEmbyPath(serverType: MediaServerType): string {
     return serverType === 'Jellyfin' ? '/' : DEFAULT_EMBY_PATH

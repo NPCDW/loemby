@@ -96,23 +96,6 @@ pub async fn emby_get_favorite_list(body: EmbyGetFavoriteListParam, state: tauri
 }
 
 #[derive(Serialize, Deserialize)]
-pub struct EmbyNextUpParam {
-    pub emby_server_id: String,
-    pub series_id: String,
-    pub start_index: u32,
-    pub limit: u32,
-}
-
-#[tauri::command]
-pub async fn emby_next_up(body: EmbyNextUpParam, state: tauri::State<'_, AppState>) -> Result<String, String> {
-    let res = media_http_svc::next_up(body, &state).await;
-    if res.is_err() {
-        return Err(res.err().unwrap().to_string());
-    }
-    Ok(res.unwrap())
-}
-
-#[derive(Serialize, Deserialize)]
 pub struct EmbyGetMediaLibraryListParam {
     pub emby_server_id: String,
 }
@@ -217,21 +200,6 @@ pub struct EmbyEpisodesParam {
 #[tauri::command]
 pub async fn emby_episodes(body: EmbyEpisodesParam, state: tauri::State<'_, AppState>) -> Result<String, String> {
     let res = media_http_svc::episodes(body, &state).await;
-    if res.is_err() {
-        return Err(res.err().unwrap().to_string());
-    }
-    Ok(res.unwrap())
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct EmbyPlaybackInfoParam {
-    pub emby_server_id: String,
-    pub item_id: String,
-}
-
-#[tauri::command]
-pub async fn emby_playback_info(body: EmbyPlaybackInfoParam, state: tauri::State<'_, AppState>) -> Result<String, String> {
-    let res = media_http_svc::playback_info(body, &state).await;
     if res.is_err() {
         return Err(res.err().unwrap().to_string());
     }

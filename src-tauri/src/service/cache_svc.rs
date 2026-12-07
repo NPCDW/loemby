@@ -136,11 +136,11 @@ pub async fn clean(dir: String, days_to_keep: u32, force_clean: bool, app_handle
     if !absolute_dir.exists() {
         return anyhow::Ok(());
     }
-    clean_r(&absolute_dir, cutoff_time, force_clean, app_handle).await?;
+    clean_r(&absolute_dir, cutoff_time, force_clean).await?;
     anyhow::Ok(())
 }
 
-async fn clean_r(dir: &PathBuf, cutoff_time: std::time::SystemTime, force_clean: bool, app_handle: &tauri::AppHandle) -> anyhow::Result<()> {
+async fn clean_r(dir: &PathBuf, cutoff_time: std::time::SystemTime, force_clean: bool) -> anyhow::Result<()> {
     let files = std::fs::read_dir(dir)?
         .map(|res| res.map(|e| e.path()))
         .collect::<Result<Vec<_>, std::io::Error>>()?;
@@ -149,7 +149,7 @@ async fn clean_r(dir: &PathBuf, cutoff_time: std::time::SystemTime, force_clean:
         let metadata = file.metadata()?;
 
         if metadata.is_dir() {
-            Box::pin(clean_r(file, cutoff_time, force_clean, app_handle)).await?;
+            Box::pin(clean_r(file, cutoff_time, force_clean)).await?;
             continue
         }
 

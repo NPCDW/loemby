@@ -73,19 +73,6 @@ async function getFavoriteList(emby_server_id: string, start_index: number, limi
 }
 
 /**
- * 系列剧集 接下来 应该播放的剧集（按剧的排序，有些特别季不会按顺序排序）
- * @returns EmbyPageList<EpisodeItems>
- */
-async function nextUp(emby_server_id: string, series_id: string, start_index: number, limit: number): Promise<string> {
-    return invoke('emby_next_up', {body: {
-        emby_server_id,
-        series_id,
-        start_index,
-        limit
-    }});
-}
-
-/**
  * 首页媒体库列表
  * @returns EmbyPageList<MediaLibraryItem>
  */
@@ -168,17 +155,6 @@ async function episodes(emby_server_id: string, series_id: string, season_id: st
 }
 
 /**
- * 播放流媒体详情
- * @returns PlaybackInfo
- */
-async function playbackInfo(emby_server_id: string, item_id: string): Promise<string> {
-    return invoke('emby_playback_info', {body: {
-        emby_server_id,
-        item_id,
-    }});
-}
-
-/**
  * 收藏
  * @returns
  */
@@ -235,7 +211,7 @@ async function hideFromResume(emby_server_id: string, item_id: string, hide: boo
 }
 
 export default {
-    getServerInfo, authenticateByName, logout, search, items, seasons, episodes, playbackInfo, getContinuePlayList, nextUp,
+    getServerInfo, authenticateByName, logout, search, items, seasons, episodes, getContinuePlayList,
     getFavoriteList, star, unstar, played, unplayed, getMediaLibraryList, getMediaLibraryChildLatest,
     count, hideFromResume, getMediaLibraryChild, 
 }
@@ -296,12 +272,6 @@ export interface EpisodeItem extends BaseItem {
 }
 
 export type SearchItem = SeriesItem | SeasonItem | EpisodeItem
-
-export interface PlaybackInfo {
-    PlaySessionId: string,
-    MediaSources: MediaSource[],
-    ErrorCode?: string,
-}
 
 export interface MediaSource {
     Id: string,

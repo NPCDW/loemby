@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{config::db_pool::DbPool, db_execute, db_fetch_all, db_fetch_optional};
+use crate::{config::db_pool::DbPool, db_execute, db_fetch_all};
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default, sqlx::FromRow)]
 pub struct EmbyIconLibrary {
@@ -8,19 +8,6 @@ pub struct EmbyIconLibrary {
     pub create_time: Option<chrono::DateTime<chrono::FixedOffset>>,
     pub name: Option<String>,
     pub url: Option<String>,
-}
-
-pub async fn get_by_id(id: String, pool: &DbPool) -> anyhow::Result<Option<EmbyIconLibrary>> {
-    let res = db_fetch_optional!(
-        pool,
-        |qb| {
-            qb.push("select * from emby_icon_library where id = ");
-            qb.push_bind(id);
-        },
-        EmbyIconLibrary
-    )?;
-    tracing::debug!("sqlx: 查询图标库: {:?}", res);
-    anyhow::Ok(res)
 }
 
 pub async fn list_all(pool: &DbPool) -> anyhow::Result<Vec<EmbyIconLibrary>> {

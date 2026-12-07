@@ -6,10 +6,6 @@ export const useEmbyLine = defineStore('embyLine', () => {
         return invoke('get_emby_line', {id});
     }
 
-    async function listEmbyLine(emby_server_id: string): Promise<EmbyLine[]> {
-        return invoke('list_emby_server_line', {embyServerId: emby_server_id});
-    }
-
     async function listAllEmbyLine(): Promise<EmbyLine[]> {
         return invoke('list_all_emby_line');
     }
@@ -34,7 +30,7 @@ export const useEmbyLine = defineStore('embyLine', () => {
         return invoke('delete_emby_line', {id: id});
     }
 
-    return { getEmbyLine, delEmbyLine, addEmbyLine, updateEmbyLine, listAllEmbyLine, listEmbyLine, updateEmbyServerName, delEmbyServer }
+    return { getEmbyLine, delEmbyLine, addEmbyLine, updateEmbyLine, listAllEmbyLine, updateEmbyServerName, delEmbyServer }
 })
 
 export interface EmbyLine {

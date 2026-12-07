@@ -1,20 +1,5 @@
 import { MediaSource } from "../api/embyApi"
 
-export const maxMediaSources = (mediaSources?: MediaSource[]) => {
-    if (!mediaSources || mediaSources.length == 0) {
-        return null
-    }
-    let maxMediaSource: MediaSource = mediaSources[0]
-    let max = 0
-    for (let mediaSource of mediaSources) {
-        if (mediaSource.Size > max) {
-            max = mediaSource.Size
-            maxMediaSource = mediaSource
-        }
-    }
-    return maxMediaSource
-}
-
 export const getResolutionFromMediaSources = (mediaSources?: MediaSource) => {
     if (!mediaSources) {
         return 'Unknown'
@@ -62,7 +47,7 @@ export const getResolutionFromMediaSources = (mediaSources?: MediaSource) => {
  * 360p（标清）：640x360
  * 240p（标清）：426x240
  */
-export const getResolution = (width: number, height: number) => {
+const getResolution = (width: number, height: number) => {
     if (!width || !height) {
         return 'Unknown'
     } else if (width >= 7680 || height >= 4320) {
