@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-const VERSION: &'static str = "0.49.0";
+const VERSION: &'static str = "0.50.0";
 
 fn main() {
     modify_version();
