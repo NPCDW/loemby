@@ -51,6 +51,27 @@ async function restartApp(): Promise<void> {
     return invoke('restart_app', {});
 }
 
+export type StartupErrorKind = 'config_format' | 'db_connect' | 'db_migration';
+
+export interface StartupError {
+    kind: StartupErrorKind,
+    version: string,
+    title: string,
+    message: string,
+    detail: string,
+    config_path?: string | null,
+    db_type?: string | null,
+    db_target?: string | null,
+}
+
+async function get_startup_error(): Promise<StartupError | null> {
+    return invoke('get_startup_error', {});
+}
+
+async function retry_startup(): Promise<StartupError | null> {
+    return invoke('retry_startup', {});
+}
+
 async function get_runtime_config(): Promise<RuntimeConfig> {
     return invoke('get_runtime_config', {});
 }
@@ -72,5 +93,5 @@ async function open_file(path_type: string): Promise<void> {
 }
 
 export default {
-    getSysInfo, call_player, go_trakt_auth, go_simkl_auth, open_url, checkUpdate, installUpdate, restartApp, get_runtime_config, clean_emby_image_cache, clean_icon_cache, open_folder, open_file
+    getSysInfo, call_player, go_trakt_auth, go_simkl_auth, open_url, checkUpdate, installUpdate, restartApp, get_startup_error, retry_startup, get_runtime_config, clean_emby_image_cache, clean_icon_cache, open_folder, open_file
 }

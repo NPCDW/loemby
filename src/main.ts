@@ -23,12 +23,23 @@ app.use(router)
 app.component('svg-icon', svgIcon)
 app.use(VueLazyLoad, {})
 
-await useRuntimeConfig().getRuntimeConfig()
+const runtimeConfigStore = useRuntimeConfig()
+const startupError = await runtimeConfigStore.checkStartupError()
+
+if (!startupError) {
+    try {
+        await runtimeConfigStore.getRuntimeConfig()
+    } catch (err) {
+        runtimeConfigStore.setFallbackStartupError(err)
+    }
+}
 
 app.mount('#app')
 
-useGlobalConfig().initCache()
-useProxyServer().initCache()
-useNotifyCenter().listen_tauri_notify()
-useEmbyServer().listenEmbyServerChange()
-void updater_util.checkUpdate()
+if (!runtimeConfigStore.startupError) {
+    useGlobalConfig().initCache()
+    useProxyServer().initCache()
+    useNotifyCenter().listen_tauri_notify()
+    useEmbyServer().listenEmbyServerChange()
+    void updater_util.checkUpdate()
+}

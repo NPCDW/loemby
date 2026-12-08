@@ -11,7 +11,14 @@ pub struct RuntimeConfig {
 pub async fn get_runtime_config(state: tauri::State<'_, AppState>) -> Result<RuntimeConfig, ()> {
     let version = env!("CARGO_PKG_VERSION").to_string();
     let app_config = state.app_config.clone();
-    let axum_port = state.auxm_app_state.read().await.clone().unwrap().port;
+    let mut axum_port = 0;
+    for _ in 0..200 {
+        if let Some(axum_state) = state.auxm_app_state.read().await.as_ref() {
+            axum_port = axum_state.port;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     Ok(RuntimeConfig {
         version,
         app_config,

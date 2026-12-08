@@ -1,8 +1,24 @@
 use serde::{Deserialize, Serialize};
-use crate::config::app_state::AppState;
+use crate::config::app_state::{AppState, StartupError, StartupState};
 use crate::config::runtime_config;
 use crate::service::{cache_svc, player_svc, simkl_http_svc, trakt_http_svc, updater_svc};
 use tauri::Manager;
+
+#[tauri::command]
+pub async fn get_startup_error(state: tauri::State<'_, StartupState>) -> Result<Option<StartupError>, String> {
+    Ok(state.error.read().await.clone())
+}
+
+#[tauri::command]
+pub async fn retry_startup(app_handle: tauri::AppHandle, state: tauri::State<'_, StartupState>) -> Result<Option<StartupError>, String> {
+    let _guard = state.init_lock.lock().await;
+    if state.error.read().await.is_none() && app_handle.try_state::<AppState>().is_some() {
+        return Ok(None);
+    }
+    let err = crate::try_init_app(&app_handle).await;
+    *state.error.write().await = err.clone();
+    Ok(err)
+}
 
 #[tauri::command]
 pub async fn get_sys_info() -> Result<String, String> {
@@ -72,7 +88,14 @@ pub async fn install_update(app_handle: tauri::AppHandle, version: String) -> Re
 
 #[tauri::command]
 pub async fn restart_app(app_handle: tauri::AppHandle) {
-    app_handle.restart()
+    #[cfg(target_os = "linux")]
+    {
+        crate::request_linux_exec_restart(&app_handle);
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        app_handle.restart()
+    }
 }
 
 #[tauri::command]
@@ -115,12 +138,21 @@ pub async fn open_folder(app_handle: tauri::AppHandle, body: OpenFolderParam) ->
         "log" => app_handle.path().resolve("logs", tauri::path::BaseDirectory::AppLocalData),
         "inner_mpv" => app_handle.path().resolve("resources/mpv", tauri::path::BaseDirectory::Resource),
         "config" => app_handle.path().resolve("config", tauri::path::BaseDirectory::AppConfig),
+        "db" => app_handle.path().resolve("db", tauri::path::BaseDirectory::AppConfig),
         _ => return Err(format!("未知的路径类型: {} ", body.path_type)),
     };
     if let Err(err) = path {
         return Err(format!("获取目录失败: {}", err.to_string()));
     }
-    let res = open::that(path.unwrap());
+    let mut target_path = path.unwrap();
+    if !target_path.exists() {
+        if let Some(parent) = target_path.parent() {
+            if parent.exists() {
+                target_path = parent.to_path_buf();
+            }
+        }
+    }
+    let res = open::that(target_path);
     if let Err(err) = res {
         return Err(format!("打开目录失败: {}", err.to_string()));
     }

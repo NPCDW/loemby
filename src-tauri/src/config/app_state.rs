@@ -28,3 +28,29 @@ pub struct TauriNotify {
     pub title: Option<String>,
     pub message: String,
 }
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupErrorKind {
+    ConfigFormat,
+    DbConnect,
+    DbMigration,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct StartupError {
+    pub kind: StartupErrorKind,
+    pub version: String,
+    pub title: String,
+    pub message: String,
+    pub detail: String,
+    pub config_path: Option<String>,
+    pub db_type: Option<String>,
+    pub db_target: Option<String>,
+}
+
+#[derive(Default)]
+pub struct StartupState {
+    pub error: RwLock<Option<StartupError>>,
+    pub init_lock: tauri::async_runtime::Mutex<()>,
+}
