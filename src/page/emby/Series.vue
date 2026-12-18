@@ -134,6 +134,9 @@
                 <div v-for="season in seasonsList" @click="showSeasons(season)" style="display: flex; flex-direction: column; align-items: center; padding-right: 30px;">
                     <div style="min-height: 160px; min-width: 115px;" class="loe-cover-img">
                         <img v-lazy="useImage().images[embyServerId + ':cover:' + season.Id]" style="max-height: 160px; max-width: 115px; cursor: pointer;" />
+                        <span v-if="season.UserData?.Played" class="media-completed-badge" aria-hidden="true">
+                            <el-icon color="#67C23A" :size="24"><i-ep-CircleCheckFilled /></el-icon>
+                        </span>
                     </div>
                     <el-text truncated style="max-width: 115px;">{{ season.Name }}</el-text>
                 </div>

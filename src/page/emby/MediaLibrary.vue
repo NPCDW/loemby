@@ -57,6 +57,9 @@
                                     style="display: flex; flex-direction: column; align-items: center; padding: 10px;">
                                     <div style="min-width: 115px; min-height: 160px;" class="loe-cover-img">
                                         <img v-lazy="useImage().images[embyServerId + ':cover:' + item.Id]" style="max-height: 160px; cursor: pointer;" />
+                                        <span v-if="item.UserData?.Played" class="media-completed-badge" aria-hidden="true">
+                                            <el-icon color="#67C23A" :size="24"><i-ep-CircleCheckFilled /></el-icon>
+                                        </span>
                                     </div>
                                     <el-text truncated style="max-width: 115px;">{{ item.Name }}</el-text>
                                 </div>

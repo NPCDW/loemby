@@ -88,10 +88,6 @@ async function open_folder(path_type: string): Promise<void> {
     return invoke('open_folder', {body: {path_type}});
 }
 
-async function open_file(path_type: string): Promise<void> {
-    return invoke('open_file', {body: {path_type}});
-}
-
 export default {
-    getSysInfo, call_player, go_trakt_auth, go_simkl_auth, open_url, checkUpdate, installUpdate, restartApp, get_startup_error, retry_startup, get_runtime_config, clean_emby_image_cache, clean_icon_cache, open_folder, open_file
+    getSysInfo, call_player, go_trakt_auth, go_simkl_auth, open_url, checkUpdate, installUpdate, restartApp, get_startup_error, retry_startup, get_runtime_config, clean_emby_image_cache, clean_icon_cache, open_folder
 }

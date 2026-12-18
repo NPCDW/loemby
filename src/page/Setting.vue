@@ -227,7 +227,7 @@
                                     <el-button plain type="primary" size="small" @click.stop.prevent="invokeApi.open_url('https://mpv.io/manual/stable/')">官方文档</el-button>
                                     <el-button plain type="primary" size="small" @click.stop.prevent="invokeApi.open_url('https://hooke007.github.io/official_man/mpv.html')">中文文档</el-button>
                                     <el-button plain type="primary" size="small" @click.stop.prevent="invokeApi.open_folder('inner_mpv')">打开内置MPV目录</el-button>
-                                    <el-button plain type="primary" size="small" @click.stop.prevent="invokeApi.open_file('keymap')">快捷键示意图</el-button>
+                                    <el-button plain type="primary" size="small" @click.stop.prevent="showKeymapImage()">快捷键示意图</el-button>
                                 </div>
                             </div>
                             <div class="card-sub-content">
@@ -966,8 +966,16 @@ import updater_util from '../util/updater_util';
 import { listen } from '@tauri-apps/api/event';
 import {useRuntimeConfig} from "../store/runtimeConfig.ts";
 import { EmbyIconLibrary, useEmbyIconLibrary } from '../store/db/embyIconLibrary.ts';
+import keymapImageUrl from '../../src-tauri/resources/mpv/keymap/keymap.png';
 
 const runtimeConfig = useRuntimeConfig().runtimeConfig;
+
+function showKeymapImage() {
+    useEventBus().emit('view-image', {
+        src: keymapImageUrl,
+        alt: 'MPV 快捷键示意图',
+    });
+}
 
 const proxyServers = ref<ProxyServer[]>([]);
 function listAllProxyServer() {

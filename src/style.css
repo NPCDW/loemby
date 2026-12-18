@@ -80,6 +80,7 @@ img[lazy=loading]::before {
   display: flex;
   justify-content: center;
   align-items: center;
+  position: relative;
 }
 
 .loe-cover-img img {
@@ -93,6 +94,22 @@ img[lazy=loading]::before {
 
 .loe-cover-img:hover img {
   box-shadow: 0 8px 16px rgba(255, 255, 255, 0.3);
+}
+
+.media-completed-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 2;
+  display: flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(29, 29, 29, 0.78);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
 }
 
 /* 炫彩悬停效果 */

@@ -20,7 +20,7 @@ use controller::global_config_ctl::{get_global_config, list_all_global_config, a
 use controller::emby_server_ctl::{get_emby_server, list_all_emby_server, add_emby_server, update_emby_server, defer_emby_server_order, update_emby_server_order, delete_emby_server};
 use controller::emby_line_ctl::{get_emby_line, list_all_emby_line, add_emby_line, update_emby_line, update_line_emby_server_name, delete_line_by_emby_server_id, delete_emby_line};
 use controller::emby_icon_library_ctl::{list_all_emby_icon_library, add_emby_icon_library, update_emby_icon_library, delete_emby_icon_library};
-use controller::invoke_ctl::{get_startup_error, retry_startup, get_sys_info, call_player, go_trakt_auth, go_simkl_auth, open_url, check_update, install_update, restart_app, get_runtime_config, clean_emby_image_cache, clean_icon_cache, open_folder, open_file};
+use controller::invoke_ctl::{get_startup_error, retry_startup, get_sys_info, call_player, go_trakt_auth, go_simkl_auth, open_url, check_update, install_update, restart_app, get_runtime_config, clean_emby_image_cache, clean_icon_cache, open_folder};
 use config::app_state::{AppState, StartupError, StartupErrorKind, StartupState};
 
 use crate::service::{cache_svc, updater_svc};
@@ -157,7 +157,7 @@ pub fn run() {
             get_emby_server, list_all_emby_server, add_emby_server, update_emby_server, defer_emby_server_order, update_emby_server_order, delete_emby_server,
             get_emby_line, list_all_emby_line, add_emby_line, update_emby_line, update_line_emby_server_name, delete_line_by_emby_server_id, delete_emby_line,
             list_all_emby_icon_library, add_emby_icon_library, update_emby_icon_library, delete_emby_icon_library,
-            get_startup_error, retry_startup, get_sys_info, call_player, go_trakt_auth, go_simkl_auth, open_url, check_update, install_update, restart_app, get_runtime_config, clean_emby_image_cache, clean_icon_cache, open_folder, open_file
+            get_startup_error, retry_startup, get_sys_info, call_player, go_trakt_auth, go_simkl_auth, open_url, check_update, install_update, restart_app, get_runtime_config, clean_emby_image_cache, clean_icon_cache, open_folder
         ])
         .setup(|app| {
             let startup_error = tauri::async_runtime::block_on(try_init_app(app.handle()));
