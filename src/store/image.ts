@@ -35,20 +35,23 @@ export const useImage = defineStore('image', () => {
         if (images.value[imageKey]) {
             return images.value[imageKey];
         }
-        let loaded = true;
+        let loaded = false;
         if (item.ImageTags) {
             if (item.ImageTags.Primary) {
+                loaded = true;
                 loadImage(imageKey, embyServerId, item.Id, 'Primary')
             } else if (item.ImageTags.Thumb) {
+                loaded = true;
                 loadImage(imageKey, embyServerId, item.Id, 'Thumb')
             } else if (item.ImageTags.Art) {
+                loaded = true;
                 loadImage(imageKey, embyServerId, item.Id, 'Art')
             } else if (item.ImageTags.Banner) {
+                loaded = true;
                 loadImage(imageKey, embyServerId, item.Id, 'Banner')
             } else if (item.ImageTags.Logo) {
+                loaded = true;
                 loadImage(imageKey, embyServerId, item.Id, 'Logo')
-            } else {
-                loaded = false;
             }
         }
         if (!loaded) {
@@ -77,6 +80,8 @@ export const useImage = defineStore('image', () => {
                 return images.value[parentCoverKey];
             }
             loadImage(imageKey, embyServerId, item.ParentThumbItemId, 'Thumb')
+        } else if (item.ImageTags?.Primary) {
+            loadImage(imageKey, embyServerId, item.Id, 'Primary')
         }
     }
 

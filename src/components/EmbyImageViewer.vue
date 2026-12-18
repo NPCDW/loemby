@@ -12,16 +12,22 @@ import 'viewerjs/dist/viewer.css'
 const viewerImage = ref<HTMLImageElement | null>(null)
 let imageViewer: Viewer | null = null
 
-function isEmbyImage(element: EventTarget | null): element is HTMLImageElement {
-    if (!(element instanceof HTMLImageElement)) {
+function isViewableImage(element: HTMLImageElement) {
+    const sourceAttribute = element.getAttribute('src')
+    if (!sourceAttribute || sourceAttribute === 'undefined' || sourceAttribute === 'null') {
         return false
     }
     const source = element.currentSrc || element.src
-    if (!source) {
+    if (!source || source.startsWith('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP')) {
         return false
     }
     try {
-        return new URL(source, window.location.href).pathname.includes('/image/emby')
+        const pathname = new URL(source, window.location.href).pathname
+        if (/\/(undefined|null)(?:\/|$)/.test(pathname)) {
+            return false
+        }
+        return pathname.includes('/image/emby')
+            || (element.closest('.episode-card') !== null && element.complete && element.naturalWidth > 0)
     } catch {
         return false
     }
@@ -63,16 +69,33 @@ function showImage(source: string, alt = '') {
     }
 }
 
+function getImageTarget(event: MouseEvent): HTMLImageElement | null {
+    const imageInEventPath = event.composedPath().find((target): target is HTMLImageElement => target instanceof HTMLImageElement)
+    if (imageInEventPath) {
+        return imageInEventPath
+    }
+
+    if (!(event.target instanceof Element)) {
+        return null
+    }
+    const imageRegion = event.target.closest('.episode-cover, .background-pattern')
+    return imageRegion?.querySelector('img') ?? null
+}
+
 function openImage(event: MouseEvent) {
     if (event.target instanceof Element && event.target.closest('.viewer-container')) {
+        event.preventDefault()
         return
     }
-    if (!isEmbyImage(event.target)) {
+
+    const image = getImageTarget(event)
+    if (!image || !isViewableImage(image)) {
         return
     }
 
     event.preventDefault()
-    showImage(event.target.currentSrc || event.target.src, event.target.alt)
+    const source = image.currentSrc || image.src
+    showImage(source, image.alt)
 }
 
 interface ImageViewerRequest {
@@ -85,11 +108,11 @@ function showRequestedImage(request: ImageViewerRequest) {
 }
 
 onMounted(() => {
-    document.addEventListener('contextmenu', openImage)
+    window.addEventListener('contextmenu', openImage, true)
     useEventBus().on('view-image', showRequestedImage)
 })
 onUnmounted(() => {
-    document.removeEventListener('contextmenu', openImage)
+    window.removeEventListener('contextmenu', openImage, true)
     useEventBus().remove('view-image', showRequestedImage)
     destroyViewer()
 })

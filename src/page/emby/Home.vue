@@ -35,15 +35,15 @@
                         <div class="episode-card" v-for="episodeItem in episodesList" :key="episodeItem.Id">
                             <div class="episode-cover">
                                 <template v-if="episodeItem.Type == 'Episode'">
-                                    <img v-lazy="useImage().images[embyServerId + ':parent-cover:' + episodeItem.Id]" />
+                                    <img v-if="useImage().images[embyServerId + ':parent-cover:' + episodeItem.Id]" v-lazy="useImage().images[embyServerId + ':parent-cover:' + episodeItem.Id]" />
                                 </template>
                                 <template v-else>
-                                    <img v-lazy="useImage().images[embyServerId + ':cover:' + episodeItem.Id]" />
+                                    <img v-if="useImage().images[embyServerId + ':cover:' + episodeItem.Id]" v-lazy="useImage().images[embyServerId + ':cover:' + episodeItem.Id]" />
                                 </template>
                             </div>
                             <div class="episode-info">
                                 <div class="background-pattern">
-                                    <img v-lazy="useImage().images[embyServerId + ':cover:' + episodeItem.Id]" style="width: 100%;height: 100%;object-fit: cover" />
+                                    <img v-if="useImage().images[embyServerId + ':cover:' + episodeItem.Id]" v-lazy="useImage().images[embyServerId + ':cover:' + episodeItem.Id]" style="width: 100%;height: 100%;object-fit: cover" />
                                 </div>
                                 <div class="episode-content">
                                     <div>
