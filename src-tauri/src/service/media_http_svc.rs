@@ -166,7 +166,9 @@ pub async fn episodes(param: EmbyEpisodesParam, state: &tauri::State<'_, AppStat
 pub async fn star(param: EmbyStarParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
     let server = get_server(&param.emby_server_id, state).await?;
     if is_jellyfin(&server) {
-        let request = jellyfin::user_item_state(&server, reqwest::Method::POST, "UserFavoriteItems", &param.item_id)?;
+        let request = jellyfin::user_item_state(
+            &server, reqwest::Method::POST, "UserFavoriteItems", &param.item_id, "star", "收藏",
+        )?;
         jellyfin::send_jellyfin_request(request, &server, state).await
     } else {
         emby_http_svc::star(param, state).await
@@ -176,7 +178,9 @@ pub async fn star(param: EmbyStarParam, state: &tauri::State<'_, AppState>) -> a
 pub async fn unstar(param: EmbyUnstarParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
     let server = get_server(&param.emby_server_id, state).await?;
     if is_jellyfin(&server) {
-        let request = jellyfin::user_item_state(&server, reqwest::Method::DELETE, "UserFavoriteItems", &param.item_id)?;
+        let request = jellyfin::user_item_state(
+            &server, reqwest::Method::DELETE, "UserFavoriteItems", &param.item_id, "unstar", "取消收藏",
+        )?;
         jellyfin::send_jellyfin_request(request, &server, state).await
     } else {
         emby_http_svc::unstar(param, state).await
@@ -186,7 +190,9 @@ pub async fn unstar(param: EmbyUnstarParam, state: &tauri::State<'_, AppState>) 
 pub async fn played(param: EmbyPlayedParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
     let server = get_server(&param.emby_server_id, state).await?;
     if is_jellyfin(&server) {
-        let request = jellyfin::user_item_state(&server, reqwest::Method::POST, "UserPlayedItems", &param.item_id)?;
+        let request = jellyfin::user_item_state(
+            &server, reqwest::Method::POST, "UserPlayedItems", &param.item_id, "played", "标记已播放",
+        )?;
         jellyfin::send_jellyfin_request(request, &server, state).await
     } else {
         emby_http_svc::played(param, state).await
@@ -196,7 +202,9 @@ pub async fn played(param: EmbyPlayedParam, state: &tauri::State<'_, AppState>) 
 pub async fn unplayed(param: EmbyUnplayedParam, state: &tauri::State<'_, AppState>) -> anyhow::Result<String> {
     let server = get_server(&param.emby_server_id, state).await?;
     if is_jellyfin(&server) {
-        let request = jellyfin::user_item_state(&server, reqwest::Method::DELETE, "UserPlayedItems", &param.item_id)?;
+        let request = jellyfin::user_item_state(
+            &server, reqwest::Method::DELETE, "UserPlayedItems", &param.item_id, "unplayed", "取消已播放",
+        )?;
         jellyfin::send_jellyfin_request(request, &server, state).await
     } else {
         emby_http_svc::unplayed(param, state).await

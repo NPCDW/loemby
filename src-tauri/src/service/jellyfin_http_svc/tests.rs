@@ -129,7 +129,13 @@ async fn common_requests_use_jellyfin_paths_headers_and_bodies() {
     for (method, route, field) in
         [(Method::POST, "UserFavoriteItems", "IsFavorite"), (Method::DELETE, "UserPlayedItems", "Played")]
     {
-        let request = user_item_state(&server, method.clone(), route, ITEM_ID).unwrap();
+        let (log_method, log_label) = match route {
+            "UserFavoriteItems" if method == Method::POST => ("star", "收藏"),
+            "UserFavoriteItems" => ("unstar", "取消收藏"),
+            "UserPlayedItems" if method == Method::POST => ("played", "标记已播放"),
+            _ => ("unplayed", "取消已播放"),
+        };
+        let request = user_item_state(&server, method.clone(), route, ITEM_ID, log_method, log_label).unwrap();
         let response = execute_request(request, &client).await.unwrap();
         assert!(serde_json::from_str::<Value>(&response).unwrap()[field].is_boolean());
         let (actual_method, uri, _, body) = received.recv().await.unwrap();

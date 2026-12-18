@@ -302,7 +302,7 @@ pub async fn episodes(param: EmbyEpisodesParam, state: &tauri::State<'_, AppStat
     if let Some(limit) = param.limit { url.query_pairs_mut().append_pair("Limit", &limit.to_string()); };
     if let Some(start_item_id) = param.start_item_id { url.query_pairs_mut().append_pair("StartItemId", &start_item_id.to_string()); };
     let headers = emby_request_headers(&emby_server);
-    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("episodes", "季下的剧列表")).await
+    send_emby_request(state, &emby_server, RequestMethod::Get, url, headers, ("episodes", "季下的集列表")).await
 }
 
 #[derive(Serialize, Deserialize)]

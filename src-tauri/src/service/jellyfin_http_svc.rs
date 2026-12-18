@@ -90,26 +90,35 @@ pub(super) struct Request {
     headers: HeaderMap,
     body: Option<Value>,
     item_response: bool,
+    log_method: &'static str,
+    log_label: &'static str,
 }
 
-fn new_request(server: &EmbyServer, method: Method, path: &[&str], mut headers: HeaderMap) -> anyhow::Result<Request> {
+fn new_request(
+    server: &EmbyServer, method: Method, path: &[&str], mut headers: HeaderMap,
+    log_method: &'static str, log_label: &'static str,
+) -> anyhow::Result<Request> {
     let base = base_url(server)?;
     let url = endpoint(server.reverse_base_url.as_deref().unwrap_or(base), path)?;
     headers.insert(ACCEPT, HeaderValue::from_static(r#"application/json; profile="PascalCase""#));
-    Ok(Request { method, url, headers, body: None, item_response: false })
+    Ok(Request { method, url, headers, body: None, item_response: false, log_method, log_label })
 }
 
-fn authenticated_request(server: &EmbyServer, method: Method, path: &[&str]) -> anyhow::Result<Request> {
+fn authenticated_request(
+    server: &EmbyServer, method: Method, path: &[&str], log_method: &'static str, log_label: &'static str,
+) -> anyhow::Result<Request> {
     let token = match server.auth_token.as_deref() {
         Some(token) if !token.is_empty() => token,
         _ => return Err(anyhow::anyhow!("请先登录 Jellyfin 服务器")),
     };
     let headers = authorization_headers(server, Some(token));
-    new_request(server, method, path, headers)
+    new_request(server, method, path, headers, log_method, log_label)
 }
 
-fn user_request(server: &EmbyServer, method: Method, path: &[&str]) -> anyhow::Result<Request> {
-    let mut request = authenticated_request(server, method, path)?;
+fn user_request(
+    server: &EmbyServer, method: Method, path: &[&str], log_method: &'static str, log_label: &'static str,
+) -> anyhow::Result<Request> {
+    let mut request = authenticated_request(server, method, path, log_method, log_label)?;
     if let Some(user_id) = server.user_id.as_deref() {
         if !user_id.is_empty() {
             request.url.query_pairs_mut().append_pair("userId", user_id);
@@ -118,8 +127,10 @@ fn user_request(server: &EmbyServer, method: Method, path: &[&str]) -> anyhow::R
     Ok(request)
 }
 
-fn items_request(server: &EmbyServer, path: &[&str]) -> anyhow::Result<Request> {
-    let mut request = user_request(server, Method::GET, path)?;
+fn items_request(
+    server: &EmbyServer, path: &[&str], log_method: &'static str, log_label: &'static str,
+) -> anyhow::Result<Request> {
+    let mut request = user_request(server, Method::GET, path, log_method, log_label)?;
     request.item_response = true;
     Ok(request)
 }
@@ -139,17 +150,34 @@ fn append_pagination(url: &mut Url, start_index: Option<u32>, limit: Option<u32>
 async fn execute_request(
     request: Request, client: &reqwest_middleware::ClientWithMiddleware,
 ) -> anyhow::Result<String> {
-    let mut builder = client.request(request.method.clone(), request.url.clone()).headers(request.headers);
-    if let Some(body) = request.body {
-        builder = builder.header(CONTENT_TYPE, "application/json").body(body.to_string());
+    let Request { method, url, headers, body, item_response, log_method, log_label } = request;
+    let body_text = body.as_ref().map(Value::to_string);
+    let mut builder = client.request(method.clone(), url.clone()).headers(headers);
+    if let Some(body) = body_text.as_deref() {
+        builder = builder.header(CONTENT_TYPE, "application/json").body(body.to_owned());
     }
-    let response = builder.send().await?;
-    tracing::debug!(method = %request.method, path = %request.url.path(), status = %response.status(), "Jellyfin API");
+    let builder_print = match body_text.as_deref() {
+        Some(body) => format!("{:?} {}", &builder, body),
+        None => format!("{:?}", &builder),
+    };
+    let response = builder.send().await;
+    let status = response.as_ref().map(|response| response.status().to_string());
+    tracing::debug!(
+        method = log_method,
+        path = %url.path(),
+        status = status.as_deref().unwrap_or("request_failed"),
+        "{} request {} response {:?}",
+        log_label,
+        builder_print,
+        &response,
+    );
+    let response = response?;
     if !response.status().is_success() {
-        return Err(anyhow::anyhow!("Jellyfin {}: {}", request.url.path(), response.status()));
+        return Err(anyhow::anyhow!("Jellyfin {}: {}", url.path(), response.status()));
     }
     let text = response.text().await?;
-    if request.item_response {
+    tracing::debug!(method = log_method, "{} response text {}", log_label, text);
+    if item_response {
         return normalize_item_response(&text);
     }
     Ok(text)
@@ -165,7 +193,10 @@ pub(super) async fn send_jellyfin_request(
 
 pub(super) fn get_server_info(server: &EmbyServer) -> anyhow::Result<Request> {
     let headers = user_agent_headers(server);
-    new_request(server, Method::GET, &["System", "Info", "Public"], headers)
+    new_request(
+        server, Method::GET, &["System", "Info", "Public"], headers,
+        "get_server_info", "获取emby服务器信息",
+    )
 }
 
 pub(super) fn authenticate_by_name(server: &EmbyServer) -> anyhow::Result<Request> {
@@ -174,18 +205,24 @@ pub(super) fn authenticate_by_name(server: &EmbyServer) -> anyhow::Result<Reques
         _ => return Err(anyhow::anyhow!("请填写 Jellyfin 用户名")),
     };
     let headers = authorization_headers(server, None);
-    let mut request = new_request(server, Method::POST, &["Users", "AuthenticateByName"], headers)?;
+    let mut request = new_request(
+        server, Method::POST, &["Users", "AuthenticateByName"], headers,
+        "authenticate_by_name", "登录emby服务器",
+    )?;
     request.body = Some(json!({"Username": username, "Pw": server.password.as_deref().unwrap_or_default()}));
     Ok(request)
 }
 
 pub(super) fn logout(server: &EmbyServer) -> anyhow::Result<Request> {
-    authenticated_request(server, Method::POST, &["Sessions", "Logout"])
+    authenticated_request(
+        server, Method::POST, &["Sessions", "Logout"],
+        "logout", "登出emby服务器",
+    )
 }
 
 pub(super) fn search(server: &EmbyServer, param: EmbySearchParam) -> anyhow::Result<Request> {
     let types = param.item_types.join(",");
-    let mut request = items_request(server, &["Items"])?;
+    let mut request = items_request(server, &["Items"], "search", "搜索媒体库")?;
     request.url.query_pairs_mut().append_pair("searchTerm", &param.search_str);
     if !types.is_empty() {
         request.url.query_pairs_mut().append_pair("includeItemTypes", &types);
@@ -203,14 +240,16 @@ pub(super) fn search(server: &EmbyServer, param: EmbySearchParam) -> anyhow::Res
 pub(super) fn get_continue_play_list(
     server: &EmbyServer, param: EmbyGetContinuePlayListParam,
 ) -> anyhow::Result<Request> {
-    let mut request = items_request(server, &["UserItems", "Resume"])?;
+    let mut request = items_request(
+        server, &["UserItems", "Resume"], "get_continue_play_list", "首页继续播放列表",
+    )?;
     request.url.query_pairs_mut().append_pair("mediaTypes", "Video").append_pair("enableUserData", "true");
     append_pagination(&mut request.url, Some(param.start_index), Some(param.limit))?;
     Ok(request)
 }
 
 pub(super) fn get_favorite_list(server: &EmbyServer, param: EmbyGetFavoriteListParam) -> anyhow::Result<Request> {
-    let mut request = items_request(server, &["Items"])?;
+    let mut request = items_request(server, &["Items"], "get_favorite_list", "收藏列表")?;
     request
         .url
         .query_pairs_mut()
@@ -224,13 +263,15 @@ pub(super) fn get_favorite_list(server: &EmbyServer, param: EmbyGetFavoriteListP
 }
 
 pub(super) fn get_media_library_list(server: &EmbyServer) -> anyhow::Result<Request> {
-    items_request(server, &["UserViews"])
+    items_request(server, &["UserViews"], "get_media_library_list", "首页媒体库列表")
 }
 
 pub(super) fn get_media_library_child_latest(
     server: &EmbyServer, param: EmbyGetMediaLibraryChildLatestParam,
 ) -> anyhow::Result<Request> {
-    let mut request = items_request(server, &["Items", "Latest"])?;
+    let mut request = items_request(
+        server, &["Items", "Latest"], "get_media_library_child_latest", "首页媒体库子项目最新几条",
+    )?;
     if !param.parent_id.is_empty() {
         request.url.query_pairs_mut().append_pair("parentId", &param.parent_id);
     }
@@ -242,7 +283,7 @@ pub(super) fn get_media_library_child_latest(
 pub(super) fn get_media_library_child(
     server: &EmbyServer, param: EmbyGetMediaLibraryChildParam,
 ) -> anyhow::Result<Request> {
-    let mut request = items_request(server, &["Items"])?;
+    let mut request = items_request(server, &["Items"], "get_media_library_child", "首页媒体库子项目")?;
     request.url.query_pairs_mut().append_pair("recursive", "true").append_pair("includeItemTypes", "Series,Movie");
     if !param.parent_id.is_empty() {
         request.url.query_pairs_mut().append_pair("parentId", &param.parent_id);
@@ -253,7 +294,7 @@ pub(super) fn get_media_library_child(
 }
 
 pub(super) fn count(server: &EmbyServer) -> anyhow::Result<Request> {
-    user_request(server, Method::GET, &["Items", "Counts"])
+    user_request(server, Method::GET, &["Items", "Counts"], "count", "剧集数量统计")
 }
 
 pub(super) async fn items(
@@ -271,20 +312,20 @@ pub(super) async fn items(
             return Ok(cache.clone());
         }
     }
-    let request = items_request(server, &["Items", item_id])?;
+    let request = items_request(server, &["Items", item_id], "items", "item详情")?;
     let text = send_jellyfin_request(request, server, state).await?;
     state.emby_http_cache.write().await.insert(cache_key, text.clone());
     Ok(text)
 }
 
 pub(super) fn seasons(server: &EmbyServer, series_id: &str) -> anyhow::Result<Request> {
-    let mut request = items_request(server, &["Shows", series_id, "Seasons"])?;
+    let mut request = items_request(server, &["Shows", series_id, "Seasons"], "seasons", "剧下的季列表")?;
     request.url.query_pairs_mut().append_pair("fields", "Overview").append_pair("enableUserData", "true");
     Ok(request)
 }
 
 pub(super) fn episodes(server: &EmbyServer, param: EmbyEpisodesParam) -> anyhow::Result<Request> {
-    let mut request = items_request(server, &["Shows", &param.series_id, "Episodes"])?;
+    let mut request = items_request(server, &["Shows", &param.series_id, "Episodes"], "episodes", "季下的集列表")?;
     if !param.season_id.is_empty() {
         request.url.query_pairs_mut().append_pair("seasonId", &param.season_id);
     }
@@ -318,7 +359,10 @@ fn playback_info_request(server: &EmbyServer, item_id: &str) -> anyhow::Result<R
             body["UserId"] = json!(user_id);
         }
     }
-    let mut request = authenticated_request(server, Method::POST, &["Items", item_id, "PlaybackInfo"])?;
+    let mut request = authenticated_request(
+        server, Method::POST, &["Items", item_id, "PlaybackInfo"],
+        "playback_info", "播放流媒体详情",
+    )?;
     request.body = Some(body);
     Ok(request)
 }
@@ -434,15 +478,22 @@ pub(super) fn playback_report(
     if action != Some("Stopped") {
         body["PlayMethod"] = json!("DirectStream");
     }
-    let mut request = authenticated_request(server, Method::POST, &path)?;
+    let (log_method, log_label) = match action {
+        None => ("playing", "开始播放"),
+        Some("Progress") => ("playing_progress", "播放进度"),
+        Some("Stopped") => ("playing_stopped", "播放停止"),
+        Some(_) => ("playing", "开始播放"),
+    };
+    let mut request = authenticated_request(server, Method::POST, &path, log_method, log_label)?;
     request.body = Some(body);
     Ok(request)
 }
 
 pub(super) fn user_item_state(
     server: &EmbyServer, action: Method, collection: &str, item_id: &str,
+    log_method: &'static str, log_label: &'static str,
 ) -> anyhow::Result<Request> {
-    user_request(server, action, &[collection, item_id])
+    user_request(server, action, &[collection, item_id], log_method, log_label)
 }
 
 pub(super) fn get_direct_stream_url(server: &EmbyServer, stream_url: &str) -> anyhow::Result<String> {
@@ -450,18 +501,24 @@ pub(super) fn get_direct_stream_url(server: &EmbyServer, stream_url: &str) -> an
         if url.scheme() != "http" && url.scheme() != "https" {
             return Err(anyhow::anyhow!("不支持的 Jellyfin 媒体 URL 协议"));
         }
-        return Ok(url.to_string());
+        let url = url.to_string();
+        tracing::debug!("拼接播放地址 {}", url);
+        return Ok(url);
     }
     let mut base = http_url(base_url(server)?)?;
     if stream_url.starts_with("//") {
         let url = base.join(stream_url)?;
-        return Ok(url.to_string());
+        let url = url.to_string();
+        tracing::debug!("拼接播放地址 {}", url);
+        return Ok(url);
     }
     let prefix = base.path().trim_end_matches('/');
     if let Some(rest) = stream_url.strip_prefix(prefix) {
         if rest.starts_with('/') {
             let url = base.join(stream_url)?;
-            return Ok(url.to_string());
+            let url = url.to_string();
+            tracing::debug!("拼接播放地址 {}", url);
+            return Ok(url);
         }
     }
     {
@@ -473,7 +530,9 @@ pub(super) fn get_direct_stream_url(server: &EmbyServer, stream_url: &str) -> an
         path.push("");
     }
     let url = base.join(stream_url.trim_start_matches('/'))?;
-    Ok(url.to_string())
+    let url = url.to_string();
+    tracing::debug!("拼接播放地址 {}", url);
+    Ok(url)
 }
 
 fn stream_endpoint(container: &str) -> String {
@@ -492,7 +551,9 @@ pub(super) fn get_video_stream_url(server: &EmbyServer, param: EmbyGetVideoStrea
     if !param.play_session_id.is_empty() {
         url.query_pairs_mut().append_pair("playSessionId", &param.play_session_id);
     }
-    Ok(url.to_string())
+    let url = url.to_string();
+    tracing::debug!("拼接视频地址 {}", url);
+    Ok(url)
 }
 
 pub(super) fn get_audio_stream_url(server: &EmbyServer, param: EmbyGetAudioStreamUrlParam) -> anyhow::Result<String> {
@@ -514,7 +575,9 @@ pub(super) fn get_audio_stream_url(server: &EmbyServer, param: EmbyGetAudioStrea
             url.query_pairs_mut().append_pair("playSessionId", id);
         }
     }
-    Ok(url.to_string())
+    let url = url.to_string();
+    tracing::debug!("拼接音频地址 {}", url);
+    Ok(url)
 }
 
 pub(super) fn get_subtitle_stream_url(
@@ -525,7 +588,9 @@ pub(super) fn get_subtitle_stream_url(
     }
     if let Some(url) = param.delivery_url.as_deref() {
         if !url.is_empty() {
-            return get_direct_stream_url(server, url);
+            let url = get_direct_stream_url(server, url)?;
+            tracing::debug!("拼接字幕地址 {}", url);
+            return Ok(url);
         }
     }
     let source_id = if param.media_source_id.is_empty() { &param.item_id } else { &param.media_source_id };
@@ -544,12 +609,16 @@ pub(super) fn get_subtitle_stream_url(
             &format!("Stream.{format}"),
         ],
     )?;
-    Ok(url.to_string())
+    let url = url.to_string();
+    tracing::debug!("拼接字幕地址 {}", url);
+    Ok(url)
 }
 
 pub(super) fn get_image_url(server: &EmbyServer, item_id: &str, image_type: &str) -> anyhow::Result<String> {
     let url = endpoint(base_url(server)?, &["Items", item_id, "Images", image_type])?;
-    Ok(url.to_string())
+    let url = url.to_string();
+    tracing::debug!("拼接图片地址 {}", url);
+    Ok(url)
 }
 
 #[cfg(test)]
