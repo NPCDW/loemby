@@ -35,15 +35,15 @@
                         <div class="episode-card" v-for="episodeItem in episodesList" :key="episodeItem.Id">
                             <div class="episode-cover">
                                 <template v-if="episodeItem.Type == 'Episode'">
-                                    <img v-if="useImage().images[embyServerId + ':parent-cover:' + episodeItem.Id]" v-lazy="useImage().images[embyServerId + ':parent-cover:' + episodeItem.Id]" />
+                                    <img v-if="useImage().images[embyServerId + ':parent-cover:' + episodeItem.Id]" v-lazy="useImage().getImageUrl(embyServerId + ':parent-cover:' + episodeItem.Id)" />
                                 </template>
                                 <template v-else>
-                                    <img v-if="useImage().images[embyServerId + ':cover:' + episodeItem.Id]" v-lazy="useImage().images[embyServerId + ':cover:' + episodeItem.Id]" />
+                                    <img v-if="useImage().images[embyServerId + ':cover:' + episodeItem.Id]" v-lazy="useImage().getImageUrl(embyServerId + ':cover:' + episodeItem.Id)" />
                                 </template>
                             </div>
                             <div class="episode-info">
                                 <div class="background-pattern">
-                                    <img v-if="useImage().images[embyServerId + ':cover:' + episodeItem.Id]" v-lazy="useImage().images[embyServerId + ':cover:' + episodeItem.Id]" style="width: 100%;height: 100%;object-fit: cover" />
+                                    <img v-if="useImage().images[embyServerId + ':cover:' + episodeItem.Id]" v-lazy="useImage().getImageUrl(embyServerId + ':cover:' + episodeItem.Id)" style="width: 100%;height: 100%;object-fit: cover" />
                                 </div>
                                 <div class="episode-content">
                                     <div>
@@ -149,6 +149,7 @@ import ItemCard from '../../components/ItemCard.vue';
 import { useImage } from '../../store/image';
 import { getMediaServerType, useEmbyServer } from '../../store/db/embyServer';
 import { useEventBus } from '../../store/eventBus';
+import { isPageRequestCancelled } from '../../util/pageRequestScope';
 
 const router = useRouter()
 const route = useRoute()
@@ -205,7 +206,7 @@ function getContinuePlayList(currentPage: number, pageSize: number) {
                 useImage().loadParentCover(embyServerId, item)
             }
         }
-    }).catch(e => ElMessage.error(e)).finally(() => episodesLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => episodesLoading.value = false)
 }
 
 function gotoEpisodes(episodesId: string) {
@@ -228,7 +229,7 @@ function deleteContinuePlay(episodesId: string, hide: boolean) {
         } else {
             deletedContinuePlayList.value.splice(deletedContinuePlayList.value.indexOf(episodesId), 1)
         }
-    }).catch(e => ElMessage.error(e)).finally(() => deleteContinuePlayLoading.value[episodesId] = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => deleteContinuePlayLoading.value[episodesId] = false)
 }
 
 const favoriteLoading = ref(false)
@@ -249,7 +250,7 @@ function getFavoriteList(currentPage: number, pageSize: number) {
         let json: EmbyPageList<SearchItem> = JSON.parse(response);
         favoriteList.value = json.Items
         favoriteTotal.value = json.TotalRecordCount
-    }).catch(e => ElMessage.error(e)).finally(() => favoriteLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => favoriteLoading.value = false)
 }
 
 const mediaLibraryCountLoading = ref(false)
@@ -259,7 +260,7 @@ function getMediaLibraryCount() {
     return embyApi.count(embyServerId).then(async response => {
         let json: MediaLibraryCount = JSON.parse(response);
         mediaLibraryCount.value = json
-    }).catch(e => ElMessage.error(e)).finally(() => mediaLibraryCountLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => mediaLibraryCountLoading.value = false)
 }
 
 const activePane = ref('ContinuePlay')

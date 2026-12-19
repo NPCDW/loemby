@@ -33,6 +33,7 @@ import { ref } from 'vue';
 import { useRoute } from 'vue-router';
 import embyApi, { EmbyPageList, SearchItem } from '../../api/embyApi';
 import ItemCard from '../../components/ItemCard.vue';
+import { isPageRequestCancelled } from '../../util/pageRequestScope';
 
 const route = useRoute()
 
@@ -53,6 +54,7 @@ const search = async () => {
         let json: EmbyPageList<SearchItem> = JSON.parse(response);
         emby_search_result.value = {success: true, result: json}
     }).catch(e => {
+        if (isPageRequestCancelled(e)) return
         emby_search_result.value = {success: false, message: e}
     }).finally(() => search_loading.value = false)
 }

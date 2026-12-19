@@ -32,7 +32,7 @@
             </template>
             <div style="display: flex; padding: 20px;" v-if="currentSeries">
                 <div style="min-height: 416px; min-width: 300px;" class="loe-cover-img">
-                    <img v-lazy="useImage().images[embyServerId + ':cover:' + currentSeries.Id]" style="max-height: 416px; max-width: 300px;" />
+                    <img v-lazy="useImage().getImageUrl(embyServerId + ':cover:' + currentSeries.Id)" style="max-height: 416px; max-width: 300px;" />
                 </div>
                 <div class="series-info" :ref="bindInfoRef">
                     <h1>{{ currentSeries.Name }}</h1>
@@ -133,7 +133,7 @@
             <div style="display: flex; flex-wrap: wrap; flex-direction: row; padding: 20px;" v-if="currentSeries && seasonsList && seasonsList.length > 0">
                 <div v-for="season in seasonsList" @click="showSeasons(season)" style="display: flex; flex-direction: column; align-items: center; padding-right: 30px;">
                     <div style="min-height: 160px; min-width: 115px;" class="loe-cover-img">
-                        <img v-lazy="useImage().images[embyServerId + ':cover:' + season.Id]" style="max-height: 160px; max-width: 115px; cursor: pointer;" />
+                        <img v-lazy="useImage().getImageUrl(embyServerId + ':cover:' + season.Id)" style="max-height: 160px; max-width: 115px; cursor: pointer;" />
                         <span v-if="season.UserData?.Played" class="media-completed-badge" aria-hidden="true">
                             <el-icon color="#67C23A" :size="24"><i-ep-CircleCheckFilled /></el-icon>
                         </span>
@@ -221,6 +221,7 @@ import { formatBytes } from '../../util/str_util'
 import { getResolutionFromMediaSources } from '../../util/play_info_util'
 import invokeApi from '../../api/invokeApi';
 import { useImage } from '../../store/image';
+import { isPageRequestCancelled } from '../../util/pageRequestScope';
 
 const router = useRouter()
 const route = useRoute()
@@ -248,10 +249,9 @@ function updateCurrentSerie() {
         let json: SeriesItem = JSON.parse(response);
         currentSeries.value = json
         useImage().loadCover(embyServerId, json)
-    }).catch(e => ElMessage.error('更新当前剧集信息失败' + e)).finally(() => serieInfoLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error('更新当前剧集信息失败' + e) }).finally(() => serieInfoLoading.value = false)
 }
 updateCurrentSerie()
-
 /* ============================================================
  * 简介 / 外部标签 / 外部链接：融合卡片 + 悬停凸出
  *
@@ -434,7 +434,7 @@ function star(item: SeriesItem | SeasonItem | EpisodeItem) {
     return fun.then(async response => {
         let json: UserData = JSON.parse(response);
         item.UserData!.IsFavorite = json.IsFavorite
-    }).catch(e => ElMessage.error('标记收藏信息失败' + e)).finally(() => starLoading.value[item.Id] = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error('标记收藏信息失败' + e) }).finally(() => starLoading.value[item.Id] = false)
 }
 
 const playedLoading = ref<{[key: string]: boolean}>({})
@@ -452,7 +452,7 @@ function played(item: SeriesItem | SeasonItem | EpisodeItem) {
     return fun.then(async response => {
         let json: UserData = JSON.parse(response);
         item.UserData!.Played = json.Played
-    }).catch(e => ElMessage.error('标记播放信息失败' + e)).finally(() => playedLoading.value[item.Id] = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error('标记播放信息失败' + e) }).finally(() => playedLoading.value[item.Id] = false)
 }
 
 const seasonsLoading = ref<boolean>(false)
@@ -465,10 +465,9 @@ async function getSeasons() {
         json.Items.forEach(item => {
             useImage().loadCover(embyServerId, item)
         })
-    }).catch(e => ElMessage.error('获取季失败' + e)).finally(() => seasonsLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error('获取季失败' + e) }).finally(() => seasonsLoading.value = false)
 }
 getSeasons()
-
 const episodesLoading = ref<boolean>(false)
 const episodesList = ref<EpisodeItem[]>([])
 const episodesCurrentPage = ref<number>(1)
@@ -480,10 +479,9 @@ async function getEpisodes() {
         let json: EmbyPageList<EpisodeItem> = JSON.parse(response);
         episodesList.value = json.Items
         episodesTotal.value = json.TotalRecordCount
-    }).catch(e => ElMessage.error('获取剧集失败' + e)).finally(() => episodesLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error('获取剧集失败' + e) }).finally(() => episodesLoading.value = false)
 }
 getEpisodes()
-
 function handleEpisodesPageChange(page: number) {
     episodesCurrentPage.value = page
     getEpisodes()
@@ -517,12 +515,13 @@ function getDialogEpisodes() {
         for (const item of json.Items) {
             getTag(item.Id, item.MediaSources)
         }
-    }).catch(e => ElMessage.error('获取剧集失败' + e)).finally(() => dialogEpisodesLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error('获取剧集失败' + e) }).finally(() => dialogEpisodesLoading.value = false)
 }
 function handleDialogEpisodesPageChange(page: number) {
     dialogEpisodesCurrentPage.value = page
     getDialogEpisodes()
 }
+
 </script>
 
 <style scoped>

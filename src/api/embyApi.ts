@@ -1,4 +1,8 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invokePageRequest } from '../util/pageRequestScope';
+
+function invokeEmbyPageRequest(command: string, body: Record<string, unknown>, retryWhenCachedPageReturns = true): Promise<string> {
+    return invokePageRequest(command, body, retryWhenCachedPageReturns);
+}
 
 /**
  * 获取服务器信息，无需验证
@@ -7,9 +11,9 @@ async function getServerInfo(emby_server_id: string): Promise<string> {
     if (!emby_server_id) {
         return Promise.reject("参数缺失");
     }
-    return invoke('emby_get_server_info', {body: {
+    return invokeEmbyPageRequest('emby_get_server_info', {
         emby_server_id
-    }});
+    });
 }
 
 /**
@@ -19,18 +23,18 @@ async function authenticateByName(emby_server_id: string): Promise<string> {
     if (!emby_server_id) {
         return Promise.reject("参数缺失");
     }
-    return invoke('emby_authenticate_by_name', {body: {
+    return invokeEmbyPageRequest('emby_authenticate_by_name', {
         emby_server_id
-    }});
+    }, false);
 }
 
 /**
  * 登出
  */
 async function logout(emby_server_id: string): Promise<string> {
-    return invoke('emby_logout', {body: {
+    return invokeEmbyPageRequest('emby_logout', {
         emby_server_id
-    }});
+    }, false);
 }
 
 /**
@@ -39,13 +43,13 @@ async function logout(emby_server_id: string): Promise<string> {
  * @returns EmbyPageList<SearchItems>
  */
 async function search(emby_server_id: string, search_str: string, item_types: string[], start_index: number, limit: number): Promise<string> {
-    return invoke('emby_search', {body: {
+    return invokeEmbyPageRequest('emby_search', {
         emby_server_id,
         search_str,
         item_types,
         start_index,
         limit
-    }});
+    });
 }
 
 /**
@@ -53,11 +57,11 @@ async function search(emby_server_id: string, search_str: string, item_types: st
  * @returns EmbyPageList<EpisodeItems>
  */
 async function getContinuePlayList(emby_server_id: string, start_index: number, limit: number): Promise<string> {
-    return invoke('emby_get_continue_play_list', {body: {
+    return invokeEmbyPageRequest('emby_get_continue_play_list', {
         emby_server_id,
         start_index,
         limit
-    }});
+    });
 }
 
 /**
@@ -65,11 +69,11 @@ async function getContinuePlayList(emby_server_id: string, start_index: number, 
  * @returns EmbyPageList<EpisodeItems>
  */
 async function getFavoriteList(emby_server_id: string, start_index: number, limit: number): Promise<string> {
-    return invoke('emby_get_favorite_list', {body: {
+    return invokeEmbyPageRequest('emby_get_favorite_list', {
         emby_server_id,
         start_index,
         limit
-    }});
+    });
 }
 
 /**
@@ -77,9 +81,9 @@ async function getFavoriteList(emby_server_id: string, start_index: number, limi
  * @returns EmbyPageList<MediaLibraryItem>
  */
 async function getMediaLibraryList(emby_server_id: string): Promise<string> {
-    return invoke('emby_get_media_library_list', {body: {
+    return invokeEmbyPageRequest('emby_get_media_library_list', {
         emby_server_id,
-    }});
+    });
 }
 
 /**
@@ -87,11 +91,11 @@ async function getMediaLibraryList(emby_server_id: string): Promise<string> {
  * @returns SearchItem[]
  */
 async function getMediaLibraryChildLatest(emby_server_id: string, parent_id: string, limit: number): Promise<string> {
-    return invoke('emby_get_media_library_child_latest', {body: {
+    return invokeEmbyPageRequest('emby_get_media_library_child_latest', {
         emby_server_id,
         parent_id,
         limit
-    }});
+    });
 }
 
 /**
@@ -99,12 +103,12 @@ async function getMediaLibraryChildLatest(emby_server_id: string, parent_id: str
  * @returns EmbyPageList<SearchItem>
  */
 async function getMediaLibraryChild(emby_server_id: string, parent_id: string, start_index: number, limit: number): Promise<string> {
-    return invoke('emby_get_media_library_child', {body: {
+    return invokeEmbyPageRequest('emby_get_media_library_child', {
         emby_server_id,
         parent_id,
         start_index,
         limit
-    }});
+    });
 }
 
 /**
@@ -112,9 +116,9 @@ async function getMediaLibraryChild(emby_server_id: string, parent_id: string, s
  * @returns MediaLibraryCount
  */
 async function count(emby_server_id: string): Promise<string> {
-    return invoke('emby_count', {body: {
+    return invokeEmbyPageRequest('emby_count', {
         emby_server_id,
-    }});
+    });
 }
 
 /**
@@ -122,10 +126,10 @@ async function count(emby_server_id: string): Promise<string> {
  * @returns EpisodeItems
  */
 async function items(emby_server_id: string, item_id: string): Promise<string> {
-    return invoke('emby_items', {body: {
+    return invokeEmbyPageRequest('emby_items', {
         emby_server_id,
         item_id,
-    }});
+    });
 }
 
 /**
@@ -133,10 +137,10 @@ async function items(emby_server_id: string, item_id: string): Promise<string> {
  * @returns EmbyPageList<SeasonItem>
  */
 async function seasons(emby_server_id: string, series_id: string): Promise<string> {
-    return invoke('emby_seasons', {body: {
+    return invokeEmbyPageRequest('emby_seasons', {
         emby_server_id,
         series_id,
-    }});
+    });
 }
 
 /**
@@ -144,14 +148,14 @@ async function seasons(emby_server_id: string, series_id: string): Promise<strin
  * @returns EmbyPageList<EpisodeItems>
  */
 async function episodes(emby_server_id: string, series_id: string, season_id: string, start_index: number, limit: number, start_item_id?: string): Promise<string> {
-    return invoke('emby_episodes', {body: {
+    return invokeEmbyPageRequest('emby_episodes', {
         emby_server_id,
         series_id,
         season_id,
         start_item_id,
         start_index,
         limit
-    }});
+    });
 }
 
 /**
@@ -159,10 +163,10 @@ async function episodes(emby_server_id: string, series_id: string, season_id: st
  * @returns
  */
 async function star(emby_server_id: string, item_id: string): Promise<string> {
-    return invoke('emby_star', {body: {
+    return invokeEmbyPageRequest('emby_star', {
         emby_server_id,
         item_id,
-    }});
+    }, false);
 }
 
 /**
@@ -170,10 +174,10 @@ async function star(emby_server_id: string, item_id: string): Promise<string> {
  * @returns
  */
 async function unstar(emby_server_id: string, item_id: string): Promise<string> {
-    return invoke('emby_unstar', {body: {
+    return invokeEmbyPageRequest('emby_unstar', {
         emby_server_id,
         item_id,
-    }});
+    }, false);
 }
 
 /**
@@ -181,10 +185,10 @@ async function unstar(emby_server_id: string, item_id: string): Promise<string> 
  * @returns
  */
 async function played(emby_server_id: string, item_id: string): Promise<string> {
-    return invoke('emby_played', {body: {
+    return invokeEmbyPageRequest('emby_played', {
         emby_server_id,
         item_id,
-    }});
+    }, false);
 }
 
 /**
@@ -192,10 +196,10 @@ async function played(emby_server_id: string, item_id: string): Promise<string> 
  * @returns
  */
 async function unplayed(emby_server_id: string, item_id: string): Promise<string> {
-    return invoke('emby_unplayed', {body: {
+    return invokeEmbyPageRequest('emby_unplayed', {
         emby_server_id,
         item_id,
-    }});
+    }, false);
 }
 
 /**
@@ -203,11 +207,11 @@ async function unplayed(emby_server_id: string, item_id: string): Promise<string
  * @returns
  */
 async function hideFromResume(emby_server_id: string, item_id: string, hide: boolean): Promise<string> {
-    return invoke('emby_hide_from_resume', {body: {
+    return invokeEmbyPageRequest('emby_hide_from_resume', {
         emby_server_id,
         item_id,
         hide,
-    }});
+    }, false);
 }
 
 export default {

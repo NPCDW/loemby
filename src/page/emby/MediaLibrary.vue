@@ -24,7 +24,7 @@
                     <div style="display: flex; flex-wrap: nowrap; flex-direction: row; padding: 20px;">
                         <div v-for="item in mediaLibraryList" :key="item.Id" @click="gotoMediaLibraryItems(item.Id)" style="display: flex; flex-direction: column; align-items: center; padding: 10px;">
                             <div style="min-width: 267px; min-height: 150px;" class="loe-cover-img">
-                                <img v-lazy="useImage().images[embyServerId + ':cover:' + item.Id]" style="max-width: 267px; max-height: 150px; cursor: pointer;" />
+                                <img v-lazy="useImage().getImageUrl(embyServerId + ':cover:' + item.Id)" style="max-width: 267px; max-height: 150px; cursor: pointer;" />
                             </div>
                             <span>{{ item.Name }}</span>
                         </div>
@@ -56,7 +56,7 @@
                                     @click="() => {item.Type == 'Series' ? gotoSeries(item.Id) : gotoEpisodes(item.Id)}"
                                     style="display: flex; flex-direction: column; align-items: center; padding: 10px;">
                                     <div style="min-width: 115px; min-height: 160px;" class="loe-cover-img">
-                                        <img v-lazy="useImage().images[embyServerId + ':cover:' + item.Id]" style="max-height: 160px; cursor: pointer;" />
+                                        <img v-lazy="useImage().getImageUrl(embyServerId + ':cover:' + item.Id)" style="max-height: 160px; cursor: pointer;" />
                                         <span v-if="item.UserData?.Played" class="media-completed-badge" aria-hidden="true">
                                             <el-icon color="#67C23A" :size="24"><i-ep-CircleCheckFilled /></el-icon>
                                         </span>
@@ -78,6 +78,7 @@ import { useRoute, useRouter } from 'vue-router'
 import embyApi, { EmbyPageList, SearchItem, MediaLibraryItem } from '../../api/embyApi';
 import { ElMessage } from 'element-plus';
 import { useImage } from '../../store/image';
+import { isPageRequestCancelled } from '../../util/pageRequestScope';
 
 const router = useRouter()
 const route = useRoute()
@@ -112,7 +113,7 @@ function getMediaLibraryList() {
                 getMediaLibraryChildLatest(item.Id)
             }
         }
-    }).catch(e => ElMessage.error(e)).finally(() => mediaLibraryLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => mediaLibraryLoading.value = false)
 }
 const mediaLibraryChildLoading = ref<{[key: string]: boolean}>({})
 const mediaLibraryChildList = ref<{[key: string]: SearchItem[]}>({})
@@ -124,7 +125,7 @@ function getMediaLibraryChildLatest(parentId: string) {
         for (let item of mediaLibraryChildList.value[parentId]) {
             useImage().loadCover(embyServerId, item)
         }
-    }).catch(e => ElMessage.error(e)).finally(() => mediaLibraryChildLoading.value[parentId] = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => mediaLibraryChildLoading.value[parentId] = false)
 }
 
 getMediaLibraryList()

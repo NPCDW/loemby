@@ -158,6 +158,7 @@ import { useRuntimeConfig } from '../store/runtimeConfig';
 import { useGlobalConfig } from '../store/db/globalConfig';
 import { useProxyServer } from '../store/db/proxyServer';
 import { useNotifyCenter } from '../store/notifyCenter';
+import { changePageRequestScope } from '../util/pageRequestScope';
 import { useEmbyServer } from '../store/db/embyServer';
 import updater_util from '../util/updater_util';
 
@@ -214,6 +215,7 @@ async function handleRestart() {
         const nextError = await invokeApi.retry_startup();
         if (!nextError) {
             await runtimeConfigStore.getRuntimeConfig();
+            await changePageRequestScope();
             useGlobalConfig().initCache();
             useProxyServer().initCache();
             useNotifyCenter().listen_tauri_notify();

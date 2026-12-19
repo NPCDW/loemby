@@ -150,7 +150,7 @@
                         </div>
 
                         <div class="eps-logo-wrap loe-logo-img">
-                            <img class="eps-logo-img" v-lazy="useImage().images[embyServerId + ':logo:' + currentEpisodes.Id]" />
+                            <img class="eps-logo-img" v-lazy="useImage().getImageUrl(embyServerId + ':logo:' + currentEpisodes.Id)" />
                         </div>
                     </div>
 
@@ -305,6 +305,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { useGlobalConfig } from '../../store/db/globalConfig';
 import { useImage } from '../../store/image';
+import { isPageRequestCancelled } from '../../util/pageRequestScope';
 import { useEventBus } from '../../store/eventBus';
 import { PlaybackNotifyParam } from '../../store/notifyCenter';
 
@@ -364,7 +365,7 @@ async function updateCurrentEpisodes(silent: boolean = false) {
         }
         useImage().loadLogo(embyServerId, episode)
     } catch (e) {
-        ElMessage.error(e as string)
+        if (!isPageRequestCancelled(e)) ElMessage.error(e as string)
     } finally {
         if (!silent) {
             playbackInfoLoading.value = false
@@ -643,7 +644,7 @@ function star() {
     return fun.then(async response => {
         let json: UserData = JSON.parse(response);
         currentEpisodes.value!.UserData!.IsFavorite = json.IsFavorite
-    }).catch(e => ElMessage.error(e)).finally(() => starLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => starLoading.value = false)
 }
 
 const playedLoading = ref<boolean>(false)
@@ -661,7 +662,7 @@ function played() {
     return fun.then(async response => {
         let json: UserData = JSON.parse(response);
         currentEpisodes.value!.UserData!.Played = json.Played
-    }).catch(e => ElMessage.error(e)).finally(() => playedLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => playedLoading.value = false)
 }
 
 function gotoSeries(seriesId: string) {

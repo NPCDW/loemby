@@ -1,6 +1,6 @@
 [package]
 name = "loemby"
-version = "0.50.0"
+version = "0.51.0"
 description = "Emby Client"
 authors = ["NPCDW"]
 edition = "2024"
@@ -25,7 +25,7 @@ tauri-plugin-updater = "2.14.1"
 tauri = { version = "2.13.0", features = [] }
 
 tokio = { version = "1.54.1", features = ["full"] }
-tokio-util = "0.7.20"
+tokio-util = { version = "0.7.20", features = ["rt"] }
 tokio-stream = "0.1.19"
 interprocess = { version = "2.4.11", features = ["tokio"] }
 axum = "0.8.9"

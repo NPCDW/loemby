@@ -1,8 +1,55 @@
 use crate::mapper::global_config_mapper;
 
 use super::app_state::AppState;
+use std::future::Future;
 use reqwest_middleware::ClientBuilder;
 use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
+use tokio_util::sync::CancellationToken;
+
+pub async fn run_page_request<T, F>(
+    request_name: &'static str,
+    request_scope: Option<String>,
+    state: &AppState,
+    request: F,
+) -> anyhow::Result<T>
+where
+    F: Future<Output = anyhow::Result<T>>,
+{
+    let Some(request_scope) = request_scope else {
+        return request.await;
+    };
+    let cancellation = state
+        .page_request_cancellations
+        .read()
+        .await
+        .get(&request_scope)
+        .cloned();
+    let Some(cancellation) = cancellation else {
+        tracing::debug!(request = request_name, scope = %request_scope, "页面请求已取消，页面作用域已结束");
+        return Err(anyhow::anyhow!("page request scope has ended"));
+    };
+
+    tokio::select! {
+        biased;
+        _ = cancellation.cancelled() => {
+            tracing::debug!(request = request_name, scope = %request_scope, "页面请求已取消");
+            Err(anyhow::anyhow!("page request canceled"))
+        },
+        result = request => result,
+    }
+}
+
+pub async fn get_page_request_cancellation(
+    request_scope: &str,
+    state: &AppState,
+) -> Option<CancellationToken> {
+    state
+        .page_request_cancellations
+        .read()
+        .await
+        .get(request_scope)
+        .cloned()
+}
 
 pub async fn get_api_http_client(proxy_url: Option<String>, state: &tauri::State<'_, AppState>) -> anyhow::Result<reqwest_middleware::ClientWithMiddleware> {
 

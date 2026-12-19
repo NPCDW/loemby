@@ -14,6 +14,7 @@ import { useNotifyCenter } from './store/notifyCenter.ts'
 import { useGlobalConfig } from './store/db/globalConfig.ts'
 import { useProxyServer } from './store/db/proxyServer.ts'
 import { useEmbyServer } from './store/db/embyServer.ts'
+import { changePageRequestScope, getPageRequestScopeId } from './util/pageRequestScope'
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -29,6 +30,9 @@ const startupError = await runtimeConfigStore.checkStartupError()
 if (!startupError) {
     try {
         await runtimeConfigStore.getRuntimeConfig()
+        if (!getPageRequestScopeId()) {
+            await changePageRequestScope()
+        }
     } catch (err) {
         runtimeConfigStore.setFallbackStartupError(err)
     }

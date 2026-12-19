@@ -403,6 +403,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch, watchEffect, isVNode, nextTick } from "vue";
+import { isPageRequestCancelled } from '../util/pageRequestScope';
 import { useRoute, useRouter } from 'vue-router'
 import embyApi from '../api/embyApi'
 import { ElMessage, ElMessageBox, ScrollbarInstance } from "element-plus";
@@ -643,7 +644,7 @@ function logoutEmbyServer(embyServer: EmbyServer) {
         embyServer.disabled = 1
         embyServer.auth_token = ''
         await updateEmbyServerDb({id: embyServer.id, auth_token: '', disabled: embyServer.disabled})
-    })
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error('退出登录失败' + e) })
 }
 function delEmbyServer(tmp: EmbyServer) {
   ElMessageBox.confirm(
@@ -718,7 +719,7 @@ async function addEmbyServerAddr() {
         await updateEmbyLineServerName(server.id, serverName)
         stepActive.value = 2
     } catch (e) {
-        ElMessage.error(String(e))
+        if (!isPageRequestCancelled(e)) ElMessage.error(String(e))
     } finally {
         addEmbyServerAddrLoading.value = false
     }
@@ -737,7 +738,7 @@ function getServerInfo(embyServer: EmbyServer) {
         const info = readServerInfo(response)
         if (info.ServerName) embyServer.server_name = info.ServerName
         if (info.Id) embyServer.server_id = info.Id
-    }).catch(e => ElMessage.error(e)).finally(() => serverInfoLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => serverInfoLoading.value = false)
 }
 const addEmbyServerAuthLoading = ref(false)
 function addEmbyServerPrevStep() {
@@ -786,7 +787,7 @@ async function login(embyServerConfig: EmbyServer) {
         })
         return true
     } catch (e) {
-        ElMessage.error('登录失败 ' + e)
+        if (!isPageRequestCancelled(e)) ElMessage.error('登录失败 ' + e)
         return false
     }
 }
@@ -993,7 +994,7 @@ function embyIconLibraryChange() {
         for (const icon of embyIconList.value) {
             useImage().loadIcon(icon.url!).then(local_url => icon.local_url = local_url)
         }
-    }).catch(e => ElMessage.error(e)).finally(() => embyIconListLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => embyIconListLoading.value = false)
 }
 function updateEmbyIcon(url: string) {
     let tmp = {

@@ -218,6 +218,7 @@ import { ref } from 'vue';
 import embyApi, { EmbyPageList, EpisodeItem, MediaSource, SearchItem, SeasonItem, SeriesItem, UserData } from '../api/embyApi';
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus';
+import { isPageRequestCancelled } from '../util/pageRequestScope';
 import { formatBytes } from '../util/str_util'
 import { getResolutionFromMediaSources } from '../util/play_info_util'
 
@@ -265,7 +266,7 @@ function star(item: SearchItem | SeasonItem | EpisodeItem) {
     return fun.then(async response => {
         let json: UserData = JSON.parse(response);
         item.UserData!.IsFavorite = json.IsFavorite
-    }).catch(e => ElMessage.error(e)).finally(() => starLoading.value[item.Id] = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => starLoading.value[item.Id] = false)
 }
 
 const playedLoading = ref<{[key: string]: boolean}>({})
@@ -283,7 +284,7 @@ function played(item: SearchItem | SeasonItem | EpisodeItem) {
     return fun.then(async response => {
         let json: UserData = JSON.parse(response);
         item.UserData!.Played = json.Played
-    }).catch(e => ElMessage.error(e)).finally(() => playedLoading.value[item.Id] = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => playedLoading.value[item.Id] = false)
 }
 
 const seasons_result = ref<{[key: string]: EmbyPageList<SeasonItem>}>({})
@@ -318,7 +319,7 @@ async function showSeries(series: SeriesItem) {
         let json: EmbyPageList<SeasonItem> = JSON.parse(response);
         seasons_result.value[series.Id] = json
         dialogSeasonsList.value = json.Items
-    }).catch(e => ElMessage.error(e)).finally(() => dialogSeasonsLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => dialogSeasonsLoading.value = false)
 }
 async function getEpisodes(embyServerId: string, series_id: string, seasons: SeasonItem, currentPage: number, pageSize: number) {
     dialogEpisodesLoading.value = true
@@ -342,7 +343,7 @@ async function getEpisodes(embyServerId: string, series_id: string, seasons: Sea
         for (let item of json.Items) {
             getTag(item.Id, item.MediaSources)
         }
-    }).catch(e => ElMessage.error(e)).finally(() => dialogEpisodesLoading.value = false)
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error(e) }).finally(() => dialogEpisodesLoading.value = false)
 }
 async function handleEpisodesPageChange(val: number, embyServerId: string, series_id: string, seasons: SeasonItem) {
     await getEpisodes(embyServerId, series_id, seasons, val, dialogEpisodesPageSize.value)

@@ -963,6 +963,7 @@ import { useGlobalConfig } from '../store/db/globalConfig';
 import { useEventBus } from '../store/eventBus';
 import invokeApi from '../api/invokeApi';
 import updater_util from '../util/updater_util';
+import { isPageRequestCancelled } from '../util/pageRequestScope';
 import { listen } from '@tauri-apps/api/event';
 import {useRuntimeConfig} from "../store/runtimeConfig.ts";
 import { EmbyIconLibrary, useEmbyIconLibrary } from '../store/db/embyIconLibrary.ts';
@@ -1145,7 +1146,7 @@ function checkProxy(id: string) {
                 proxyServers.value[index].location = json["ip"] + " " + json["country_code"];
             }
         }
-    }).catch(e => ElMessage.error('检测代理失败，可能是代理配置错误，请检查代理配置' + e)).finally(() => checkProxyLoading.value[id] = false);
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error('检测代理失败，可能是代理配置错误，请检查代理配置' + e) }).finally(() => checkProxyLoading.value[id] = false);
 }
 
 const checkReverseProxyLoading = ref<{[key: string]: boolean}>({});
@@ -1158,7 +1159,7 @@ function checkReverseProxy(id: string) {
                 reverseProxyServers.value[index].location = json["ip"] + " " + json["country_code"];
             }
         }
-    }).catch(e => ElMessage.error('检测反代失败，可能是反代配置错误，请检查反代配置' + e)).finally(() => checkReverseProxyLoading.value[id] = false);
+    }).catch(e => { if (!isPageRequestCancelled(e)) ElMessage.error('检测反代失败，可能是反代配置错误，请检查反代配置' + e) }).finally(() => checkReverseProxyLoading.value[id] = false);
 }
 
 const checkUpdateLoading = ref<boolean>(false);

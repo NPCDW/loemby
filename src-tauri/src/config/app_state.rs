@@ -3,6 +3,7 @@ use std::{collections::HashMap, sync::Arc};
 use reqwest_middleware::ClientWithMiddleware;
 use serde::{Deserialize, Serialize};
 use tauri::async_runtime::RwLock;
+use tokio_util::sync::CancellationToken;
 
 use crate::{config::{self, db_pool::DbPool}, service::axum_svc::AxumAppState};
 
@@ -13,6 +14,7 @@ pub struct AppState {
     pub api_reqwest_pool: Arc::<RwLock<HashMap<String, ClientWithMiddleware>>>,
     pub image_reqwest_pool: Arc::<RwLock<HashMap<String, ClientWithMiddleware>>>,
     pub stream_reqwest_pool: Arc::<RwLock<HashMap<String, ClientWithMiddleware>>>,
+    pub page_request_cancellations: Arc::<RwLock<HashMap<String, CancellationToken>>>,
     pub db_pool: DbPool,
     pub emby_server_cache: Arc::<RwLock<HashMap<String, crate::mapper::emby_server_mapper::EmbyServer>>>,
     pub global_config_cache: Arc::<RwLock<HashMap<String, String>>>,

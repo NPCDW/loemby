@@ -9,6 +9,7 @@ import EmbySeries from '../page/emby/Series.vue'
 import EmbyMediaLibrary from '../page/emby/MediaLibrary.vue'
 import EmbyMediaLibraryItems from '../page/emby/MediaLibraryItems.vue'
 import EmbySearch from '../page/emby/Search.vue'
+import { changePageRequestScope } from '../util/pageRequestScope'
 
 const routes = [
     { path: '/', redirect: '/nav/history' },
@@ -76,5 +77,7 @@ const router = VueRouter.createRouter({
     history: VueRouter.createWebHistory(import.meta.env.BASE_URL),
     routes,
 })
+
+router.beforeEach(to => changePageRequestScope(to.fullPath, to.meta.keepAlive === true))
 
 export default router

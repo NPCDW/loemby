@@ -44,10 +44,11 @@ import embyApi, { EmbyPageList, SearchItem } from '../api/embyApi'
 import ItemCard from '../components/ItemCard.vue';
 import { EmbyServer, useEmbyServer } from '../store/db/embyServer';
 import { ElMessage, ScrollbarInstance } from 'element-plus';
+import { isPageRequestCancelled } from '../util/pageRequestScope';
 
 const embyServers = ref<EmbyServer[]>([])
 function listAllEmbyServer() {
-    useEmbyServer().listAllEmbyServer().then(list => {
+    return useEmbyServer().listAllEmbyServer().then(list => {
         embyServers.value = list.sort((a, b) => a.order_by! - b.order_by!);
         embyServers.value.forEach(item => {
             if (emby_search_result.value[item.id!]) {
@@ -102,7 +103,9 @@ async function singleEmbySearch(embyServer: EmbyServer) {
             }
         }
     }).catch(e => {
+        if (isPageRequestCancelled(e)) return
         emby_search_result.value[embyServer.id!] = {embyServer: embyServer, request_status: false, success: false, message: e}
     })
 }
+
 </script>

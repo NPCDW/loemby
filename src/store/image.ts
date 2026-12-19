@@ -3,9 +3,19 @@ import { ref } from 'vue';
 import { BaseItem, EpisodeItem, MediaLibraryItem } from '../api/embyApi';
 import { useGlobalConfig } from './db/globalConfig';
 import { useRuntimeConfig } from './runtimeConfig';
+import { getPageRequestScopeId } from '../util/pageRequestScope';
 
 export const useImage = defineStore('image', () => {
     const images = ref<{[key: string]: string}>({})
+
+    function getImageUrl(imageKey: string) {
+        const imageUrl = images.value[imageKey];
+        const requestScope = getPageRequestScopeId();
+        if (!imageUrl || !requestScope) {
+            return imageUrl;
+        }
+        return `${imageUrl}&request_scope=${encodeURIComponent(requestScope)}`;
+    }
 
     async function loadImage(imageKey: string, embyServerId: string, itemId: string, imageType: string) {
         const disabledImage = await useGlobalConfig().getGlobalConfigValue("disabledImage") || 'off'
@@ -90,5 +100,5 @@ export const useImage = defineStore('image', () => {
         return `http://127.0.0.1:${port}/image/icon?image_url=${encodeURIComponent(icon_url)}`;
     }
 
-    return { images, loadIcon, loadLogo, loadCover, loadParentCover }
+    return { images, getImageUrl, loadIcon, loadLogo, loadCover, loadParentCover }
 })

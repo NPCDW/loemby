@@ -3,6 +3,36 @@ use crate::config::app_state::{AppState, StartupError, StartupState};
 use crate::config::runtime_config;
 use crate::service::{cache_svc, player_svc, simkl_http_svc, trakt_http_svc, updater_svc};
 use tauri::Manager;
+use tokio_util::sync::CancellationToken;
+
+#[tauri::command]
+pub async fn begin_page_request_scope(
+    scope_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .page_request_cancellations
+        .write()
+        .await
+        .insert(scope_id, CancellationToken::new());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn cancel_page_request_scope(
+    scope_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    if let Some(cancellation) = state
+        .page_request_cancellations
+        .write()
+        .await
+        .remove(&scope_id)
+    {
+        cancellation.cancel();
+    }
+    Ok(())
+}
 
 #[tauri::command]
 pub async fn get_startup_error(state: tauri::State<'_, StartupState>) -> Result<Option<StartupError>, String> {

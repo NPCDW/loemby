@@ -6,6 +6,7 @@ use tauri::{Emitter, Manager};
 use tokio::{fs::File, io::AsyncWriteExt, sync::RwLock};
 use tokio_util::codec::{BytesCodec, FramedRead};
 use tokio_stream::StreamExt;
+use tokio_stream::wrappers::ReceiverStream;
 use crate::{config::{app_state::{AppState, TauriNotify}, http_pool}, mapper::{emby_server_mapper, global_config_mapper, proxy_server_mapper, reverse_proxy_server_mapper}, service::{media_http_svc, player_svc, simkl_http_svc::{self, SimklHttpTokenParam}, trakt_http_svc::{self, TraktHttpTokenParam}}};
 
 pub async fn init_axum_svc(axum_app_state: Arc<RwLock<Option<AxumAppState>>>, app_handle: tauri::AppHandle) -> anyhow::Result<()> {
@@ -465,6 +466,7 @@ pub struct EmbyImageParam {
     pub emby_server_id: String,
     pub item_id: String,
     pub image_type: String,
+    pub request_scope: Option<String>,
 }
 
 async fn image_emby(State(axum_app_state): State<Arc<RwLock<Option<AxumAppState>>>>, Query(param): Query<EmbyImageParam>) -> axum::response::Response {
@@ -491,8 +493,12 @@ async fn image_emby(State(axum_app_state): State<Arc<RwLock<Option<AxumAppState>
     let cache_key = sha256::digest(&image_url);
     let cache_key = format!("image/{}/{}/{}.png", param.emby_server_id, param.image_type, cache_key);
     let image_url = reverse_proxy_server_mapper::resolve_reverse_url(&image_url, emby_server.reverse_proxy_id.clone(), &state).await;
+    let request_name = format!(
+        "emby image server={} item={} type={}",
+        param.emby_server_id, param.item_id, param.image_type,
+    );
     
-    image(axum_app_state, ImageParam { proxy_url, image_url, cache_key }, Some(&emby_server)).await
+    image(axum_app_state, ImageParam { proxy_url, image_url, cache_key, request_name, request_scope: param.request_scope }, Some(&emby_server)).await
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -511,7 +517,7 @@ async fn image_icon(State(axum_app_state): State<Arc<RwLock<Option<AxumAppState>
     let cache_key = format!("icon/{}.png", cache_key);
     let image_url = reverse_proxy_server_mapper::resolve_reverse_url(&param.image_url, app_reverse_proxy_id, &state).await;
 
-    image(axum_app_state, ImageParam { proxy_url, image_url, cache_key }, None).await
+    image(axum_app_state, ImageParam { proxy_url, image_url, cache_key, request_name: "icon image".to_string(), request_scope: None }, None).await
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -519,9 +525,36 @@ pub struct ImageParam {
     pub proxy_url: Option<String>,
     pub image_url: String,
     pub cache_key: String,
+    pub request_name: String,
+    pub request_scope: Option<String>,
 }
 
 async fn image(axum_app_state: AxumAppState, param: ImageParam, emby_server: Option<&emby_server_mapper::EmbyServer>) -> axum::response::Response {
+    let app_state = axum_app_state.app.state::<AppState>().clone();
+    let cancellation = if let Some(request_scope) = param.request_scope.as_deref() {
+        match http_pool::get_page_request_cancellation(request_scope, &app_state).await {
+            Some(cancellation) => Some(cancellation),
+            None => {
+                tracing::debug!(request = %param.request_name, scope = %request_scope, "图片请求已取消，页面作用域已结束");
+                return (
+                    axum::http::StatusCode::GONE,
+                    axum::http::HeaderMap::new(),
+                    axum::body::Body::new("page request scope has ended".to_string()),
+                ).into_response();
+            }
+        }
+    } else {
+        None
+    };
+    image_inner(axum_app_state, param, emby_server, cancellation).await
+}
+
+async fn image_inner(
+    axum_app_state: AxumAppState,
+    param: ImageParam,
+    emby_server: Option<&emby_server_mapper::EmbyServer>,
+    cancellation: Option<tokio_util::sync::CancellationToken>,
+) -> axum::response::Response {
     tracing::debug!("image: {:?}", param);
     let state = axum_app_state.app.state::<AppState>().clone();
     let disabled_image_cache = global_config_mapper::get_cache("disabled_image_cache", &state).await.unwrap_or("off".to_string()) == "on";
@@ -560,11 +593,26 @@ async fn image(axum_app_state: AxumAppState, param: ImageParam, emby_server: Opt
         headers.insert(axum::http::header::USER_AGENT, HeaderValue::from_static(concat!("loemby/", env!("CARGO_PKG_VERSION"))));
         headers
     };
-    let res = client
+    let request = client
         .get(param.image_url.clone())
         .headers(request_headers.clone())
-        .send()
-        .await;
+        .send();
+    let res = if let Some(cancellation) = cancellation.as_ref() {
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => {
+                tracing::debug!(request = %param.request_name, scope = %param.request_scope.as_deref().unwrap_or_default(), "图片请求已取消");
+                return (
+                    axum::http::StatusCode::GONE,
+                    axum::http::HeaderMap::new(),
+                    axum::body::Body::new("page request canceled".to_string()),
+                ).into_response();
+            }
+            result = request => result,
+        }
+    } else {
+        request.await
+    };
     tracing::debug!("image: {:?} {:?} 媒体流响应 {:?}", param, request_headers, res);
     if let Err(err) = res {
         return (
@@ -579,6 +627,35 @@ async fn image(axum_app_state: AxumAppState, param: ImageParam, emby_server: Opt
     remove_hop_by_hop_headers(&mut response_headers);
     let mut stream = response.bytes_stream();
     if disabled_image_cache {
+        if let Some(cancellation) = cancellation {
+            let (sender, receiver) = tokio::sync::mpsc::channel(4);
+            let request_name = param.request_name.clone();
+            let request_scope = param.request_scope.clone().unwrap_or_default();
+            tokio::spawn(async move {
+                loop {
+                    let next_chunk = tokio::select! {
+                        biased;
+                        _ = cancellation.cancelled() => {
+                            tracing::debug!(request = %request_name, scope = %request_scope, "图片请求已取消");
+                            break;
+                        },
+                        chunk = stream.next() => chunk,
+                    };
+                    let Some(chunk) = next_chunk else {
+                        break;
+                    };
+                    if sender.send(chunk).await.is_err() {
+                        tracing::debug!(request = %request_name, scope = %request_scope, "图片响应连接已关闭，停止上游读取");
+                        break;
+                    }
+                }
+            });
+            return (
+                status,
+                response_headers,
+                axum::body::Body::from_stream(ReceiverStream::new(receiver))
+            ).into_response();
+        }
         return (
             status,
             response_headers,
@@ -588,12 +665,92 @@ async fn image(axum_app_state: AxumAppState, param: ImageParam, emby_server: Opt
     if !cache_file_path.parent().unwrap().exists() {
         std::fs::create_dir_all(cache_file_path.parent().unwrap()).unwrap();
     }
-    let mut cache_file = File::create(&cache_file_path).await.unwrap();
-    while let Some(Ok(chunk)) = stream.next().await {
-        cache_file.write_all(&chunk).await.unwrap();
+    let temp_cache_file_path = cache_file_path.with_file_name(format!(
+        "{}.{}.part",
+        cache_file_path.file_name().unwrap().to_string_lossy(),
+        uuid::Uuid::new_v4(),
+    ));
+    let mut cache_file = match File::create(&temp_cache_file_path).await {
+        Ok(file) => file,
+        Err(err) => return (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            axum::http::HeaderMap::new(),
+            axum::body::Body::new(format!("创建图片缓存失败 {}", err)),
+        ).into_response(),
+    };
+    loop {
+        let next_chunk = if let Some(cancellation) = cancellation.as_ref() {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => {
+                    tracing::debug!(request = %param.request_name, scope = %param.request_scope.as_deref().unwrap_or_default(), "图片请求已取消");
+                    drop(cache_file);
+                    let _ = tokio::fs::remove_file(&temp_cache_file_path).await;
+                    return (
+                        axum::http::StatusCode::GONE,
+                        axum::http::HeaderMap::new(),
+                        axum::body::Body::new("page request canceled".to_string()),
+                    ).into_response();
+                }
+                chunk = stream.next() => chunk,
+            }
+        } else {
+            stream.next().await
+        };
+        match next_chunk {
+            Some(Ok(chunk)) => {
+                if let Err(err) = cache_file.write_all(&chunk).await {
+                    drop(cache_file);
+                    let _ = tokio::fs::remove_file(&temp_cache_file_path).await;
+                    return (
+                        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                        axum::http::HeaderMap::new(),
+                        axum::body::Body::new(format!("写入图片缓存失败 {}", err)),
+                    ).into_response();
+                }
+            }
+            Some(Err(err)) => {
+                drop(cache_file);
+                let _ = tokio::fs::remove_file(&temp_cache_file_path).await;
+                return (
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    axum::http::HeaderMap::new(),
+                    axum::body::Body::new(err.to_string()),
+                ).into_response();
+            }
+            None => break,
+        }
     }
-    cache_file.flush().await.unwrap();
+    if let Err(err) = cache_file.flush().await {
+        drop(cache_file);
+        let _ = tokio::fs::remove_file(&temp_cache_file_path).await;
+        return (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            axum::http::HeaderMap::new(),
+            axum::body::Body::new(format!("刷新图片缓存失败 {}", err)),
+        ).into_response();
+    }
     drop(cache_file);
+    if cancellation.as_ref().is_some_and(tokio_util::sync::CancellationToken::is_cancelled) {
+        tracing::debug!(request = %param.request_name, scope = %param.request_scope.as_deref().unwrap_or_default(), "图片请求已取消");
+        let _ = tokio::fs::remove_file(&temp_cache_file_path).await;
+        return (
+            axum::http::StatusCode::GONE,
+            axum::http::HeaderMap::new(),
+            axum::body::Body::new("page request canceled".to_string()),
+        ).into_response();
+    }
+    if let Err(err) = tokio::fs::rename(&temp_cache_file_path, &cache_file_path).await {
+        let cache_already_exists = cache_file_path.exists();
+        let _ = tokio::fs::remove_file(&temp_cache_file_path).await;
+        if !cache_already_exists {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                axum::http::HeaderMap::new(),
+                axum::body::Body::new(format!("保存图片缓存失败 {}", err)),
+            ).into_response();
+        }
+    }
 
     let file = match tokio::fs::File::open(&cache_file_path).await {
         Ok(file) => file,
