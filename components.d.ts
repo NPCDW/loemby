@@ -57,6 +57,7 @@ declare module 'vue' {
     EmbyAddressInput: typeof import('./src/components/EmbyAddressInput.vue')['default']
     EmbyImageViewer: typeof import('./src/components/EmbyImageViewer.vue')['default']
     IEpArrowDownBold: typeof import('~icons/ep/arrow-down-bold')['default']
+    IEpArrowLeft: typeof import('~icons/ep/arrow-left')['default']
     IEpArrowUpBold: typeof import('~icons/ep/arrow-up-bold')['default']
     IEpBellFilled: typeof import('~icons/ep/bell-filled')['default']
     IEpCircleCheck: typeof import('~icons/ep/circle-check')['default']

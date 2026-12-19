@@ -5,6 +5,7 @@ import Setting from '../page/Setting.vue'
 import History from '../page/History.vue'
 import EmbyHome from '../page/emby/Home.vue'
 import EmbyEpisodes from '../page/emby/Episodes.vue'
+import EmbySeason from '../page/emby/Season.vue'
 import EmbySeries from '../page/emby/Series.vue'
 import EmbyMediaLibrary from '../page/emby/MediaLibrary.vue'
 import EmbyMediaLibraryItems from '../page/emby/MediaLibraryItems.vue'
@@ -39,6 +40,13 @@ const routes = [
             {
                 path: 'emby/:embyId/episodes/:episodeId',
                 component: EmbyEpisodes,
+            },
+            {
+                path: 'emby/:embyId/seasons/:seasonId',
+                component: EmbySeason,
+                meta: {
+                    keepAlive: true,
+                }
             },
             {
                 path: 'emby/:embyId/series/:serieId',

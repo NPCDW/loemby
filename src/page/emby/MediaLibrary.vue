@@ -53,7 +53,7 @@
                             </template>
                             <div style="display: flex; flex-wrap: nowrap; flex-direction: row; padding: 20px;">
                                 <div v-for="item in mediaLibraryChildList[mediaLibrary.Id]" :key="item.Id"
-                                    @click="() => {item.Type == 'Series' ? gotoSeries(item.Id) : gotoEpisodes(item.Id)}"
+                                    @click="() => {item.Type == 'Series' ? gotoSeries(item.Id) : item.Type == 'Season' ? gotoSeason(item.Id) : gotoEpisodes(item.Id)}"
                                     style="display: flex; flex-direction: column; align-items: center; padding: 10px;">
                                     <div style="min-width: 115px; min-height: 160px;" class="loe-cover-img">
                                         <img v-lazy="useImage().getImageUrl(embyServerId + ':cover:' + item.Id)" style="max-height: 160px; cursor: pointer;" />
@@ -95,6 +95,9 @@ function gotoEpisodes(episodesId: string) {
 }
 function gotoSeries(seriesId: string) {
     router.push('/nav/emby/' + embyServerId + '/series/' + seriesId)
+}
+function gotoSeason(seasonId: string) {
+    router.push('/nav/emby/' + embyServerId + '/seasons/' + seasonId)
 }
 function gotoMediaLibraryItems(parentId: string) {
     router.push('/nav/emby/' + embyServerId + '/mediaLibrary/items/' + parentId)

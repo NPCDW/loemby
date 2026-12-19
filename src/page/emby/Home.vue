@@ -56,14 +56,14 @@
                                             </el-link>
                                         </template>
                                         <template v-else>
-                                            <el-link :underline="false" @click="gotoEpisodes(episodeItem.Id)" style="display: block;">
+                                            <el-link :underline="false" @click="episodeItem.Type == 'Season' ? gotoSeason(episodeItem.Id) : gotoEpisodes(episodeItem.Id)" style="display: block;">
                                                 <div class="episode-title">{{ episodeItem.Name }}</div>
                                             </el-link>
                                         </template>
                                     </div>
                                     <div class="episode-duration">
                                         <el-progress style="width: 80%;" :percentage="episodeItem.UserData?.Played ? 100 : episodeItem.UserData?.PlayedPercentage" :format="(percentage: number) => Math.trunc(percentage) + '%'" />
-                                        <el-button type="primary" @click="gotoEpisodes(episodeItem.Id)">Go</el-button>
+                                        <el-button type="primary" @click="episodeItem.Type == 'Season' ? gotoSeason(episodeItem.Id) : gotoEpisodes(episodeItem.Id)">Go</el-button>
                                         <template v-if="canHideFromResume">
                                             <template v-if="deletedContinuePlayList.indexOf(episodeItem.Id) == -1">
                                                 <el-button plain type="danger" :loading="deleteContinuePlayLoading[episodeItem.Id]" @click="deleteContinuePlay(episodeItem.Id, true)"><i-ep-Delete /></el-button>
@@ -214,6 +214,9 @@ function gotoEpisodes(episodesId: string) {
 }
 function gotoSeries(seriesId: string) {
     router.push('/nav/emby/' + embyServerId + '/series/' + seriesId)
+}
+function gotoSeason(seasonId: string) {
+    router.push('/nav/emby/' + embyServerId + '/seasons/' + seasonId)
 }
 function gotoMediaLibrary() {
     router.push('/nav/emby/' + embyServerId + '/mediaLibrary')

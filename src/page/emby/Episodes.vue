@@ -109,6 +109,9 @@
                                     <el-link :underline="false" @click="gotoSeries(currentEpisodes.SeriesId)" class="eps-series-link">
                                         <h1 class="eps-title-text">{{ currentEpisodes.SeriesName }}</h1>
                                     </el-link>
+                                    <el-link v-if="currentEpisodes.SeasonId" :underline="false" @click="gotoSeason(currentEpisodes.SeasonId)" class="eps-season-link">
+                                        <span>{{ currentEpisodes.SeasonName || ('第 ' + (currentEpisodes.ParentIndexNumber || '-') + ' 季') }}</span>
+                                    </el-link>
                                     <div class="eps-episode-no">
                                         <span class="eps-chip">{{ 'S' + (currentEpisodes.ParentIndexNumber || '-') + 'E' + (currentEpisodes.IndexNumber || '-') }}</span>
                                         <span class="eps-episode-name">{{ currentEpisodes.Name }}</span>
@@ -255,16 +258,16 @@
                     </div>
 
                     <!-- 外部标签 -->
-                    <div class="eps-card eps-tags-card" v-if="currentEpisodes.ProviderIds && Object.keys(currentEpisodes.ProviderIds).length > 0">
-                        <div class="eps-card-title">
-                            <span class="eps-card-title-mark"></span>
+                    <div class="media-provider-card" v-if="currentEpisodes.ProviderIds && Object.keys(currentEpisodes.ProviderIds).length > 0">
+                        <div class="media-provider-card-title">
+                            <span class="media-provider-card-mark"></span>
                             <span>外部标签</span>
                         </div>
-                        <div class="eps-tags-wrap">
-                            <el-tag v-for="(value, key) in currentEpisodes.ProviderIds" class="eps-provider-tag" disable-transitions>
-                                <span class="eps-provider-key">{{ key }}</span>
-                                <span class="eps-provider-sep">:</span>
-                                <span class="eps-provider-value">{{ value }}</span>
+                        <div class="media-provider-tags">
+                            <el-tag v-for="(value, key) in currentEpisodes.ProviderIds" class="media-provider-tag" disable-transitions>
+                                <span class="media-provider-key">{{ key }}</span>
+                                <span class="media-provider-sep">:</span>
+                                <span class="media-provider-value">{{ value }}</span>
                             </el-tag>
                         </div>
                     </div>
@@ -668,6 +671,9 @@ function played() {
 function gotoSeries(seriesId: string) {
     router.push('/nav/emby/' + embyServerId + '/series/' + seriesId)
 }
+function gotoSeason(seasonId: string) {
+    router.push('/nav/emby/' + embyServerId + '/seasons/' + seasonId)
+}
 
 updateCurrentEpisodes()
 </script>
@@ -684,7 +690,12 @@ updateCurrentEpisodes()
 }
 
 .episodes-page {
-    padding: 20px 32px 32px;
+    width: 100%;
+    /* 留出两侧内边距后，内部详情内容仍与剧 / 季详情保持 1260px。 */
+    max-width: 1308px;
+    margin: 0 auto;
+    padding: 20px 24px 32px;
+    box-sizing: border-box;
 }
 
 .episodes-detail {
@@ -750,6 +761,25 @@ updateCurrentEpisodes()
 
 .eps-series-link:hover :deep(.el-link__inner) {
     color: var(--el-color-primary, #409eff);
+}
+
+.eps-season-link {
+    display: inline-flex;
+    width: fit-content;
+    max-width: 100%;
+    justify-content: flex-start;
+    gap: 5px;
+    color: var(--el-text-color-secondary, #909399);
+}
+
+.eps-season-link:hover {
+    color: var(--el-color-primary, #409eff);
+}
+
+.eps-season-link span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .eps-episode-no {
@@ -1076,38 +1106,6 @@ updateCurrentEpisodes()
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.eps-provider-tag {
-    display: inline-flex;
-    align-items: center;
-    /* 冒号紧贴 key，value 前留一个空格宽度，形成「key: value」 */
-    gap: 0;
-    height: 28px;
-    padding: 0 10px;
-    background-color: var(--el-fill-color-light, #262727);
-    border-color: var(--el-border-color-extra-light, #2b2b2c);
-}
-
-.eps-provider-key {
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    color: var(--el-text-color-secondary, #909399);
-}
-
-.eps-provider-sep {
-    font-size: 11px;
-    color: var(--el-text-color-secondary, #909399);
-}
-
-.eps-provider-sep + .eps-provider-value {
-    margin-left: 4px;
-}
-
-.eps-provider-value {
-    font-size: 12px;
-    color: var(--el-text-color-regular, #cfd3dc);
 }
 
 .eps-external-list {

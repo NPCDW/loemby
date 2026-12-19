@@ -38,6 +38,32 @@ function destroyViewer() {
     imageViewer = null
 }
 
+async function copyImageUrl(url: string) {
+    try {
+        try {
+            await navigator.clipboard.writeText(url)
+        } catch {
+            const input = document.createElement('textarea')
+            input.value = url
+            input.style.position = 'fixed'
+            input.style.left = '-9999px'
+            input.style.opacity = '0'
+            document.body.appendChild(input)
+            try {
+                input.select()
+                if (!document.execCommand('copy')) {
+                    throw new Error('Clipboard copy failed')
+                }
+            } finally {
+                input.remove()
+            }
+        }
+        ElMessage.success('图片链接已复制')
+    } catch {
+        ElMessage.error('复制图片链接失败')
+    }
+}
+
 function showImage(source: string, alt = '') {
     const sourceImage = viewerImage.value
     if (!sourceImage) {
@@ -60,9 +86,19 @@ function showImage(source: string, alt = '') {
                 reset: true,
                 rotateLeft: true,
                 rotateRight: true,
+                copyLink: {
+                    show: true,
+                    click: () => {
+                        void copyImageUrl(sourceImage.currentSrc || sourceImage.src)
+                    },
+                },
             },
+            className: 'emby-image-viewer',
         })
         imageViewer.show()
+        const copyButton = document.querySelector('.emby-image-viewer .viewer-copy-link')
+        copyButton?.setAttribute('aria-label', '复制图片链接')
+        copyButton?.setAttribute('title', '复制图片链接')
     } catch (error) {
         destroyViewer()
         ElMessage.error('打开应用内图片查看器失败：' + error)
@@ -121,5 +157,20 @@ onUnmounted(() => {
 <style scoped>
 .viewer-image-source {
     display: none;
+}
+</style>
+
+<style>
+.emby-image-viewer .viewer-copy-link::before {
+    box-sizing: border-box;
+    width: 11px;
+    height: 13px;
+    margin: 5px;
+    border: 1.5px solid #fff;
+    border-radius: 2px;
+    box-shadow: -4px 3px 0 -1px rgba(0, 0, 0, 0.8), -4px 3px 0 0 #fff;
+    content: '';
+    display: block;
+    transform: translate(2px, -1px);
 }
 </style>

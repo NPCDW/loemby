@@ -106,10 +106,75 @@ img[lazy=loading]::before {
   height: 24px;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  background: rgba(29, 29, 29, 0.78);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
   pointer-events: none;
+}
+
+.media-provider-card {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 18px 24px;
+  background-color: var(--el-bg-color-overlay, #1c1d1f);
+  border: 1px solid var(--el-border-color-lighter, #2e3034);
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.media-provider-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  color: var(--el-text-color-primary, #dcdfe6);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.media-provider-card-mark {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--el-color-primary, #409eff);
+}
+
+.media-provider-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.media-provider-card .el-tag.media-provider-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  height: 28px;
+  padding: 0 10px;
+  --el-tag-bg-color: var(--el-fill-color-light, #262727);
+  --el-tag-border-color: var(--el-border-color-extra-light, #2b2b2c);
+  --el-tag-text-color: var(--el-text-color-regular, #cfd3dc);
+  background-color: var(--el-fill-color-light, #262727);
+  border-color: var(--el-border-color-extra-light, #2b2b2c);
+  color: var(--el-text-color-regular, #cfd3dc);
+}
+
+.media-provider-key {
+  color: var(--el-text-color-secondary, #909399);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.media-provider-sep {
+  color: var(--el-text-color-secondary, #909399);
+  font-size: 11px;
+}
+
+.media-provider-sep + .media-provider-value {
+  margin-left: 4px;
+}
+
+.media-provider-value {
+  color: var(--el-text-color-regular, #cfd3dc);
+  font-size: 12px;
 }
 
 /* 炫彩悬停效果 */
