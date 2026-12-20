@@ -93,50 +93,73 @@
                 </el-scrollbar>
             </el-tab-pane>
             <el-tab-pane label="收藏" name="Favorite">
-                <el-scrollbar style="height: calc(100vh - 137px);">
-                    <el-skeleton :loading="favoriteLoading" animated>
-                        <template #template>
-                            <div style="display: flex; flex-wrap: wrap; flex-direction: row; gap: 10px;">
-                                <el-card class="favorite-skeleton-card" v-for="i in 12" :key="i">
-                                    <h2><el-skeleton-item variant="text" style="width: 55%;" /></h2>
-                                    <div style="margin: 10px 0;"><el-skeleton-item variant="text" style="width: 80%;" /></div>
-                                    <div style="margin: 10px 0;"><el-skeleton-item variant="text" style="width: 40%;" /></div>
-                                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                                        <el-skeleton-item variant="circle" style="width: 24px; height: 24px;" />
-                                        <el-skeleton-item variant="button" style="width: 70px; height: 32px;" />
-                                    </div>
-                                </el-card>
+                <el-scrollbar class="home-favorite-scroll" style="height: auto; max-height: calc(100vh - 137px);">
+                    <section class="home-detail-section">
+                        <div class="home-detail-heading">
+                            <div class="home-detail-title">
+                                <span class="section-mark"></span>
+                                <h2>收藏</h2>
+                                <el-tag v-if="favoriteTotal" round disable-transitions class="home-detail-count">{{ favoriteTotal }}</el-tag>
                             </div>
-                        </template>
-                        <div style="display: flex; flex-wrap: wrap; flex-direction: row; gap: 10px;">
-                            <ItemCard v-for="favoriteItem in favoriteList" :key="favoriteItem.Id" :item="favoriteItem" :embyServerId="embyServerId" :show-series-name="true" />
+                            <span class="home-detail-caption">收藏的剧集与剧目</span>
                         </div>
-                    </el-skeleton>
-                    <el-pagination
-                        v-model:current-page="favoriteCurrentPage"
-                        v-model:page-size="favoritePageSize"
-                        layout="total, prev, pager, next, jumper"
-                        :total="favoriteTotal"
-                        @current-change="handleFavoritePageChange"
-                        hide-on-single-page
-                    />
+                        <el-skeleton :loading="favoriteLoading" animated>
+                            <template #template>
+                                <div class="home-favorite-grid">
+                                    <el-card class="favorite-skeleton-card" v-for="i in 12" :key="i">
+                                        <h2><el-skeleton-item variant="text" style="width: 55%;" /></h2>
+                                        <div style="margin: 10px 0;"><el-skeleton-item variant="text" style="width: 80%;" /></div>
+                                        <div style="margin: 10px 0;"><el-skeleton-item variant="text" style="width: 40%;" /></div>
+                                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                                            <el-skeleton-item variant="circle" style="width: 24px; height: 24px;" />
+                                            <el-skeleton-item variant="button" style="width: 70px; height: 32px;" />
+                                        </div>
+                                    </el-card>
+                                </div>
+                            </template>
+                            <div v-if="favoriteList.length" class="home-favorite-grid">
+                                <ItemCard v-for="favoriteItem in favoriteList" :key="favoriteItem.Id" :item="favoriteItem" :embyServerId="embyServerId" :show-series-name="true" />
+                            </div>
+                            <el-empty v-else-if="!favoriteLoading" description="暂无收藏" />
+                        </el-skeleton>
+                        <el-pagination
+                            v-if="favoriteTotal > favoritePageSize"
+                            class="home-detail-pagination"
+                            v-model:current-page="favoriteCurrentPage"
+                            v-model:page-size="favoritePageSize"
+                            layout="total, prev, pager, next, jumper"
+                            :total="favoriteTotal"
+                            @current-change="handleFavoritePageChange" />
+                    </section>
                 </el-scrollbar>
             </el-tab-pane>
             <el-tab-pane label="统计" name="MediaLibraryCount">
-                <el-descriptions title="媒体库统计" :column="1" size="large" label-width="40">
-                    <el-descriptions-item label="电影">
-                        <el-icon v-if="mediaLibraryCountLoading" class="is-loading"><i-ep-Loading /></el-icon>
-                        <span v-else>{{ mediaLibraryCount?.MovieCount.toLocaleString() }}</span>
-                    </el-descriptions-item>
-                    <el-descriptions-item label="剧">
-                        <el-icon v-if="mediaLibraryCountLoading" class="is-loading"><i-ep-Loading /></el-icon>
-                        <span v-else>{{ mediaLibraryCount?.SeriesCount.toLocaleString() }}</span>
-                    </el-descriptions-item>
-                    <el-descriptions-item label="剧集">
-                        <el-icon v-if="mediaLibraryCountLoading" class="is-loading"><i-ep-Loading /></el-icon>
-                        <span v-else>{{ mediaLibraryCount?.EpisodeCount.toLocaleString() }}</span>
-                    </el-descriptions-item>
-                </el-descriptions>
+                <section class="home-detail-section home-statistics-section">
+                    <div class="home-detail-heading">
+                        <div class="home-detail-title">
+                            <span class="section-mark"></span>
+                            <h2>媒体库统计</h2>
+                        </div>
+                        <span class="home-detail-caption">当前服务器中的媒体数量</span>
+                    </div>
+                    <div class="home-count-grid">
+                        <div class="home-count-card">
+                            <span class="home-count-label">电影</span>
+                            <el-icon v-if="mediaLibraryCountLoading" class="is-loading"><i-ep-Loading /></el-icon>
+                            <strong v-else>{{ mediaLibraryCount ? mediaLibraryCount.MovieCount.toLocaleString() : '—' }}</strong>
+                        </div>
+                        <div class="home-count-card">
+                            <span class="home-count-label">剧</span>
+                            <el-icon v-if="mediaLibraryCountLoading" class="is-loading"><i-ep-Loading /></el-icon>
+                            <strong v-else>{{ mediaLibraryCount ? mediaLibraryCount.SeriesCount.toLocaleString() : '—' }}</strong>
+                        </div>
+                        <div class="home-count-card">
+                            <span class="home-count-label">剧集</span>
+                            <el-icon v-if="mediaLibraryCountLoading" class="is-loading"><i-ep-Loading /></el-icon>
+                            <strong v-else>{{ mediaLibraryCount ? mediaLibraryCount.EpisodeCount.toLocaleString() : '—' }}</strong>
+                        </div>
+                    </div>
+                </section>
             </el-tab-pane>
         </el-tabs>
     </div>
@@ -406,5 +429,137 @@ handlePaneChange()
 
 .el-skeleton .favorite-skeleton-card {
     margin: 0;
+}
+
+.home-detail-section {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--page-content-max-width);
+    margin: 8px auto 18px;
+    padding: 19px 22px 22px;
+    border: 1px solid var(--el-border-color-lighter, #2e3034);
+    border-radius: 12px;
+    background: var(--el-bg-color-overlay, #1d1d1d);
+}
+
+.home-favorite-scroll :deep(.el-scrollbar__wrap) {
+    height: auto;
+    max-height: inherit;
+}
+
+.home-detail-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 16px;
+}
+
+.home-detail-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.section-mark {
+    width: 4px;
+    height: 18px;
+    border-radius: 3px;
+    background: var(--el-color-primary, #409eff);
+}
+
+.home-detail-heading h2 {
+    margin: 0;
+    color: var(--el-text-color-primary, #dcdfe6);
+    font-size: 17px;
+}
+
+.home-detail-caption {
+    color: var(--el-text-color-secondary, #909399);
+    font-size: 12px;
+}
+
+.home-detail-count {
+    color: var(--el-text-color-secondary, #909399);
+    background: var(--el-fill-color-light, #262727);
+    border-color: var(--el-border-color-extra-light, #2b2b2c);
+}
+
+.home-favorite-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.home-favorite-grid :deep(.item-card) {
+    margin: 0;
+}
+
+.home-favorite-grid :deep(.favorite-skeleton-card) {
+    box-sizing: border-box;
+    width: 293px;
+    min-height: 142px;
+    margin: 0;
+}
+
+.home-detail-pagination {
+    display: flex;
+    justify-content: center;
+    margin-top: 18px;
+}
+
+.home-count-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.home-count-card {
+    display: flex;
+    min-height: 82px;
+    box-sizing: border-box;
+    flex-direction: column;
+    justify-content: center;
+    gap: 7px;
+    padding: 14px 16px;
+    border: 1px solid var(--el-border-color-extra-light, #2b2b2c);
+    border-radius: 9px;
+    background: var(--el-fill-color-light, #262727);
+}
+
+.home-count-label {
+    color: var(--el-text-color-secondary, #909399);
+    font-size: 12px;
+}
+
+.home-count-card strong {
+    color: var(--el-text-color-primary, #dcdfe6);
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.1;
+}
+
+.home-count-card .el-icon {
+    color: var(--el-color-primary, #409eff);
+}
+
+@media (max-width: 720px) {
+    .home-detail-section {
+        padding: 16px;
+    }
+
+    .home-detail-heading {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 7px;
+    }
+
+    .home-favorite-grid {
+        justify-content: center;
+    }
+
+    .home-count-grid {
+        grid-template-columns: 1fr;
+    }
 }
 </style>

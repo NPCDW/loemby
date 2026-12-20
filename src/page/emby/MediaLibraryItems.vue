@@ -11,8 +11,8 @@
         <el-scrollbar class="page-content" style="height: calc(100vh - 82px);">
             <el-skeleton :loading="mediaLibraryChildLoading" animated>
                 <template #template>
-                    <div style="padding: 20px; display: flex; flex-wrap: wrap;">
-                        <div v-for="i in 18" :key="i" style="display: flex; flex-direction: column; align-items: center; padding: 18px;">
+                    <div style="padding: 20px 0; display: flex; flex-wrap: wrap; gap: 20px;">
+                        <div v-for="i in 18" :key="i" style="display: flex; flex-direction: column; align-items: center;">
                             <div class="loe-cover-skeleton">
                                 <el-skeleton-item variant="image" style="width: 115px; height: 160px;" />
                             </div>
@@ -20,10 +20,10 @@
                         </div>
                     </div>
                 </template>
-                <div style="padding: 20px; display: flex; flex-wrap: wrap;">
+                <div style="padding: 20px 0; display: flex; flex-wrap: wrap; gap: 20px;">
                     <div v-for="item in mediaLibraryChildList" :key="item.Id"
                         @click="() => {item.Type == 'BoxSet' ? gotoCurrent(item.Id) : item.Type == 'Series' ? gotoSeries(item.Id) : item.Type == 'Season' ? gotoSeason(item.Id) : gotoEpisodes(item.Id)}"
-                        style="display: flex; flex-direction: column; align-items: center; padding: 18px;">
+                        style="display: flex; flex-direction: column; align-items: center;">
                         <div style="min-width: 115px; min-height: 160px;" class="loe-cover-img">
                             <img v-lazy="useImage().getImageUrl(embyServerId + ':cover:' + item.Id)" style="max-width: 270px; max-height: 160px; cursor: pointer;" />
                             <span v-if="item.UserData?.Played" class="media-completed-badge" aria-hidden="true">

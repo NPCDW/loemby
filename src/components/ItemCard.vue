@@ -47,12 +47,12 @@
                 </el-link>
             </span>
             <span v-if="item.Type == 'Series'">
-                <el-badge :value="item.UserData?.UnplayedItemCount" :max="999" :show-zero="false" type="primary">
+                <el-badge :value="item.UserData?.UnplayedItemCount" :max="999" :show-zero="false" type="primary" :badge-style="episodeBadgeStyle">
                     <el-button @click="gotoSeries(item.Id)" type="primary" plain>剧集</el-button>
                 </el-badge>
             </span>
             <span v-if="item.Type == 'Season'">
-                <el-badge :value="item.UserData?.UnplayedItemCount" :max="999" :show-zero="false" type="primary">
+                <el-badge :value="item.UserData?.UnplayedItemCount" :max="999" :show-zero="false" type="primary" :badge-style="episodeBadgeStyle">
                     <el-button @click="gotoSeason(item as SeasonItem)" type="primary" plain>剧集</el-button>
                 </el-badge>
             </span>
@@ -70,6 +70,11 @@ import { formatBytes } from '../util/str_util'
 import { getResolutionFromMediaSources } from '../util/play_info_util'
 
 const router = useRouter()
+const episodeBadgeStyle = {
+    left: '100%',
+    right: 'auto',
+    transform: 'translate(-50%, -50%)',
+}
 
 const {item, embyServerId, showSeriesName} = defineProps<{
   item: SearchItem,
