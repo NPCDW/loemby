@@ -1,6 +1,6 @@
 <template>
     <el-scrollbar class="episodes-scrollbar">
-        <div class="episodes-page">
+        <div class="page-shell episodes-page">
             <el-skeleton :loading="playbackInfoLoading" animated>
                 <template #template>
                     <!-- 骨架与真实渲染保持同一结构：左信息 + 右侧 logo，避免加载完成时跳动 -->
@@ -691,8 +691,7 @@ updateCurrentEpisodes()
 
 .episodes-page {
     width: 100%;
-    /* 留出两侧内边距后，内部详情内容仍与剧 / 季详情保持 1260px。 */
-    max-width: 1308px;
+    max-width: calc(var(--page-content-max-width) + 48px);
     margin: 0 auto;
     padding: 20px 24px 32px;
     box-sizing: border-box;

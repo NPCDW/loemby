@@ -1,6 +1,6 @@
 <template>
-    <div>
-        <div style="display: flex; padding: 10px;">
+    <div class="page-shell">
+        <div class="page-content" style="display: flex; padding: 10px 0;">
             <el-checkbox-group v-model="item_types" style="flex: none; margin-right: 5px;">
                 <el-checkbox-button key="Movie" value="Movie">电影</el-checkbox-button>
                 <el-checkbox-button key="Series" value="Series">剧</el-checkbox-button>
@@ -13,7 +13,7 @@
             </el-input>
         </div>
         
-        <el-scrollbar ref="scrollbarRef" style="height: calc(100vh - 82px); padding: 0 20px;">
+        <el-scrollbar ref="scrollbarRef" class="page-content" style="height: calc(100vh - 82px);">
             <el-collapse v-model="embyServerKeys">
                 <el-collapse-item :title="embySearchItem.embyServer.server_name" :name="embySearchItem.embyServer.id" :disabled="embySearchItem.result?.Items.length == 0" v-for="embySearchItem in emby_search_result_list">
                     <template #icon>
@@ -24,7 +24,7 @@
                             <el-icon v-else style="color: #67C23A;"><i-ep-SuccessFilled /></el-icon>
                         </span>
                     </template>
-                    <div v-if="embySearchItem.success" style="display: flex; flex-wrap: wrap; flex-direction: row;">
+                    <div v-if="embySearchItem.success" style="display: flex; flex-wrap: wrap; flex-direction: row; gap: 10px;">
                         <ItemCard v-for="rootItem in embySearchItem.result?.Items" :key="rootItem.Id" :item="rootItem" :embyServerId="embySearchItem.embyServer.id!" />
                     </div>
                     <div v-else style="text-align: center;">

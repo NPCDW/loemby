@@ -7,6 +7,28 @@ body {
 :root {
     /* 统一背景色：侧边栏、状态栏、内容区与窗口底色保持一致 */
     --loemby-surface-color: #1d1d1d;
+    --page-content-max-width: 1260px;
+}
+
+.page-shell {
+    box-sizing: border-box;
+    padding-right: 24px;
+    padding-left: 24px;
+}
+
+.page-content {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--page-content-max-width);
+    margin-right: auto;
+    margin-left: auto;
+}
+
+@media (max-width: 720px) {
+    .page-shell {
+        padding-right: 12px;
+        padding-left: 12px;
+    }
 }
 
 /* 全局页面底色：窗口内不出现纯黑区域 */

@@ -135,7 +135,6 @@ function played(item: SearchItem) {
 /* 卡片配色与剧集详情页的 .eps-card 保持一致。 */
 .item-card {
     width: 293px;
-    margin: 5px;
     background-color: var(--el-bg-color-overlay, #1d1e1f);
     border: 1px solid var(--el-border-color-lighter, #2e3034);
     box-shadow: none;

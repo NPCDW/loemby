@@ -1,48 +1,50 @@
 <template>
-    <div style="padding: 10px;">
-        <el-input v-model="search_str" autofocus @keyup.enter="search">
-            <template #append>
-                <el-button type="primary" @click="search"><el-icon><i-ep-Search /></el-icon></el-button>
-            </template>
-        </el-input>
-    </div>
+    <div class="page-shell">
+        <div class="page-content" style="padding: 10px 0;">
+            <el-input v-model="search_str" autofocus @keyup.enter="search">
+                <template #append>
+                    <el-button type="primary" @click="search"><el-icon><i-ep-Search /></el-icon></el-button>
+                </template>
+            </el-input>
+        </div>
 
-    <el-scrollbar style="height: calc(100vh - 82px); padding: 0 20px;">
-        <el-skeleton :loading="mediaLibraryChildLoading" animated>
-            <template #template>
-                <div style="padding: 20px; display: flex; flex-wrap: wrap;">
-                    <div v-for="i in 18" :key="i" style="display: flex; flex-direction: column; align-items: center; padding: 18px;">
-                        <div class="loe-cover-skeleton">
-                            <el-skeleton-item variant="image" style="width: 115px; height: 160px;" />
+        <el-scrollbar class="page-content" style="height: calc(100vh - 82px);">
+            <el-skeleton :loading="mediaLibraryChildLoading" animated>
+                <template #template>
+                    <div style="padding: 20px; display: flex; flex-wrap: wrap;">
+                        <div v-for="i in 18" :key="i" style="display: flex; flex-direction: column; align-items: center; padding: 18px;">
+                            <div class="loe-cover-skeleton">
+                                <el-skeleton-item variant="image" style="width: 115px; height: 160px;" />
+                            </div>
+                            <div style="margin-top: 5px;"><el-skeleton-item variant="text" style="width: 60px" /></div>
                         </div>
-                        <div style="margin-top: 5px;"><el-skeleton-item variant="text" style="width: 60px" /></div>
+                    </div>
+                </template>
+                <div style="padding: 20px; display: flex; flex-wrap: wrap;">
+                    <div v-for="item in mediaLibraryChildList" :key="item.Id"
+                        @click="() => {item.Type == 'BoxSet' ? gotoCurrent(item.Id) : item.Type == 'Series' ? gotoSeries(item.Id) : item.Type == 'Season' ? gotoSeason(item.Id) : gotoEpisodes(item.Id)}"
+                        style="display: flex; flex-direction: column; align-items: center; padding: 18px;">
+                        <div style="min-width: 115px; min-height: 160px;" class="loe-cover-img">
+                            <img v-lazy="useImage().getImageUrl(embyServerId + ':cover:' + item.Id)" style="max-width: 270px; max-height: 160px; cursor: pointer;" />
+                            <span v-if="item.UserData?.Played" class="media-completed-badge" aria-hidden="true">
+                                <el-icon color="#67C23A" :size="24"><i-ep-CircleCheckFilled /></el-icon>
+                            </span>
+                        </div>
+                        <el-text truncated style="max-width: 115px;">{{ item.Name }}</el-text>
                     </div>
                 </div>
-            </template>
-            <div style="padding: 20px; display: flex; flex-wrap: wrap;">
-                <div v-for="item in mediaLibraryChildList" :key="item.Id"
-                    @click="() => {item.Type == 'BoxSet' ? gotoCurrent(item.Id) : item.Type == 'Series' ? gotoSeries(item.Id) : item.Type == 'Season' ? gotoSeason(item.Id) : gotoEpisodes(item.Id)}"
-                    style="display: flex; flex-direction: column; align-items: center; padding: 18px;">
-                    <div style="min-width: 115px; min-height: 160px;" class="loe-cover-img">
-                        <img v-lazy="useImage().getImageUrl(embyServerId + ':cover:' + item.Id)" style="max-width: 270px; max-height: 160px; cursor: pointer;" />
-                        <span v-if="item.UserData?.Played" class="media-completed-badge" aria-hidden="true">
-                            <el-icon color="#67C23A" :size="24"><i-ep-CircleCheckFilled /></el-icon>
-                        </span>
-                    </div>
-                    <el-text truncated style="max-width: 115px;">{{ item.Name }}</el-text>
-                </div>
-            </div>
-        </el-skeleton>
-        <el-pagination
-            style="display: flex; justify-content: center;"
-            v-model:current-page="mediaLibraryChildCurrentPage"
-            v-model:page-size="mediaLibraryChildPageSize"
-            layout="total, prev, pager, next, jumper"
-            :total="mediaLibraryChildTotal"
-            @current-change="handleMediaLibraryChildPageChange"
-            hide-on-single-page
-        />
-    </el-scrollbar>
+            </el-skeleton>
+            <el-pagination
+                style="display: flex; justify-content: center;"
+                v-model:current-page="mediaLibraryChildCurrentPage"
+                v-model:page-size="mediaLibraryChildPageSize"
+                layout="total, prev, pager, next, jumper"
+                :total="mediaLibraryChildTotal"
+                @current-change="handleMediaLibraryChildPageChange"
+                hide-on-single-page
+            />
+        </el-scrollbar>
+    </div>
 </template>
 
 <script lang="ts" setup>

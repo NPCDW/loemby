@@ -267,7 +267,8 @@ async function copyErrorDetail() {
 
 .startup-error-card {
     width: 100%;
-    max-width: 720px;
+    max-width: var(--page-content-max-width);
+    box-sizing: border-box;
     background-color: var(--el-bg-color-overlay, #1c1d1f);
     border: 1px solid var(--el-border-color-lighter, #2e3034);
     border-radius: 12px;

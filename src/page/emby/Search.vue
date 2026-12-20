@@ -1,6 +1,6 @@
 <template>
-    <div>
-        <div style="display: flex; padding: 10px;">
+    <div class="page-shell">
+        <div class="page-content" style="display: flex; padding: 10px 0;">
             <el-checkbox-group v-model="item_types" style="flex: none; margin-right: 5px;">
                 <el-checkbox-button key="Movie" value="Movie">电影</el-checkbox-button>
                 <el-checkbox-button key="Series" value="Series">剧</el-checkbox-button>
@@ -13,8 +13,8 @@
             </el-input>
         </div>
     
-        <el-scrollbar style="height: calc(100vh - 82px); padding: 0 20px;">
-            <div v-if="emby_search_result.success" style="display: flex; flex-wrap: wrap; flex-direction: row;">
+        <el-scrollbar class="page-content" style="height: calc(100vh - 82px);">
+            <div v-if="emby_search_result.success" style="display: flex; flex-wrap: wrap; flex-direction: row; gap: 10px;">
                 <ItemCard v-for="rootItem in emby_search_result.result?.Items" :key="rootItem.Id" :item="rootItem" :embyServerId="embyServerId" />
             </div>
             <div v-else style="text-align: center;">

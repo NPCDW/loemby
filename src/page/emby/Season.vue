@@ -1,5 +1,5 @@
 <template>
-    <el-scrollbar class="season-page">
+    <el-scrollbar class="page-shell season-page">
         <el-skeleton :loading="seasonLoading" animated>
             <template #template>
                 <section class="season-hero season-hero-skeleton">
@@ -254,7 +254,7 @@ loadSeason()
 .season-links-section,
 .season-episodes-section {
     width: 100%;
-    max-width: 1260px;
+    max-width: var(--page-content-max-width);
     box-sizing: border-box;
     margin: 0 auto 22px;
 }
@@ -372,7 +372,7 @@ loadSeason()
 }
 
 .season-provider-section {
-    max-width: 1260px;
+    max-width: var(--page-content-max-width);
     margin: 0 auto 22px;
 }
 
@@ -455,7 +455,7 @@ loadSeason()
 .season-episode-grid {
     display: flex;
     flex-wrap: wrap;
-    margin: -5px;
+    gap: 10px;
 }
 
 .season-pagination {
@@ -467,12 +467,15 @@ loadSeason()
 .season-card-skeleton {
     width: 293px;
     min-height: 142px;
-    margin: 5px;
     padding: 18px;
     box-sizing: border-box;
     background: var(--el-bg-color-overlay, #1d1e1f);
     border: 1px solid var(--el-border-color-lighter, #2e3034);
     box-shadow: none;
+}
+
+.season-episode-grid .season-card-skeleton {
+    margin: 0;
 }
 
 .season-card-skeleton-footer {

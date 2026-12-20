@@ -1,5 +1,5 @@
 <template>
-    <el-scrollbar class="series-page">
+    <el-scrollbar class="page-shell series-page">
         <el-skeleton :loading="serieInfoLoading" animated>
             <template #template>
                 <section class="series-hero series-hero-skeleton">
@@ -289,7 +289,7 @@ getEpisodes(1)
 .series-seasons-section,
 .series-episodes-section {
     width: 100%;
-    max-width: 1260px;
+    max-width: var(--page-content-max-width);
     box-sizing: border-box;
     margin: 0 auto 22px;
 }
@@ -399,7 +399,7 @@ getEpisodes(1)
 }
 
 .series-provider-section {
-    max-width: 1260px;
+    max-width: var(--page-content-max-width);
     margin: 0 auto 22px;
 }
 
@@ -478,11 +478,16 @@ getEpisodes(1)
     font-size: 11px;
 }
 
-.series-season-grid,
-.series-episode-grid {
+.series-season-grid {
     display: flex;
     flex-wrap: wrap;
     margin: -5px;
+}
+
+.series-episode-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
 }
 
 .series-season-card {
@@ -534,7 +539,6 @@ getEpisodes(1)
 
 .series-episode-skeleton {
     box-sizing: border-box;
-    margin: 5px;
     background: var(--el-bg-color-overlay, #1d1e1f);
     border: 1px solid var(--el-border-color-lighter, #2e3034);
     box-shadow: none;
@@ -544,6 +548,10 @@ getEpisodes(1)
     width: 293px;
     min-height: 142px;
     padding: 18px;
+}
+
+.series-episode-grid .series-episode-skeleton {
+    margin: 0;
 }
 
 .series-season-skeleton {

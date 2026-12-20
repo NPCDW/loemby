@@ -1,6 +1,6 @@
 <template>
-    <el-scrollbar class="history-scrollbar" ref="scrollbarRef">
-        <div class="history-pane">
+    <el-scrollbar class="page-shell history-scrollbar" ref="scrollbarRef">
+        <div class="history-pane page-content">
             <!-- 筛选卡片：与设置页卡片风格统一 -->
             <div class="table-section-card history-filter-card">
                 <div class="table-card-header">
@@ -202,11 +202,8 @@ function rowClassName({row}: {row: PlayHistory}) {
  * 避免出现「悬空」的亮灰色块与突兀方角。
  */
 .history-scrollbar {
-    padding: 10px;
-}
-
-.history-pane {
-    width: 100%;
+    padding-top: 10px;
+    padding-bottom: 10px;
 }
 
 /* 卡片容器（与设置页 .table-section-card 保持一致） */

@@ -1684,7 +1684,10 @@ handlePaneChange()
 <style scoped>
 .setting-container {
     height: calc(100vh - 40px);
-    padding: 12px 24px 0 24px;
+    width: 100%;
+    max-width: calc(var(--page-content-max-width) + 48px);
+    margin: 0 auto;
+    padding: 12px 24px 0;
     box-sizing: border-box;
 }
 
@@ -1718,9 +1721,7 @@ handlePaneChange()
 }
 
 .setting-pane-inner {
-    /* 卡片内容宽 920 + 卡片左右内边距 24*2 + 边框 2 = 970，
-       与默认状态下 el-tabs 下划线宽度（920px）视觉对齐 */
-    max-width: 970px;
+    max-width: var(--page-content-max-width);
     margin: 0 auto;
     padding: 6px 0 8px 0;
 }
@@ -1731,7 +1732,7 @@ handlePaneChange()
 }
 
 .setting-pane-inner.wide {
-    max-width: 1140px;
+    max-width: var(--page-content-max-width);
 }
 
 /* 通用卡片容器 */
