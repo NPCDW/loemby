@@ -109,9 +109,19 @@ const submittedSearch = ref<{ text: string, types: string[] }>()
 const resultsByServer = ref<Record<string, ServerSearchResult>>({})
 
 const enabledServers = computed(() => embyServers.value.filter(server => server.id && !server.disabled))
-const searchResults = computed(() => embyServers.value
-    .map(server => resultsByServer.value[server.id!])
-    .filter((entry): entry is ServerSearchResult => !!entry))
+const searchResults = computed(() => {
+    const selectedTypes = new Set(itemTypes.value)
+    return embyServers.value
+        .map(server => resultsByServer.value[server.id!])
+        .filter((entry): entry is ServerSearchResult => !!entry)
+        .map(entry => ({
+            ...entry,
+            result: entry.result ? {
+                ...entry.result,
+                Items: entry.result.Items.filter(item => selectedTypes.has(item.Type)),
+            } : undefined,
+        }))
+})
 const searchLoading = computed(() => searchResults.value.some(entry => entry.requestStatus))
 const completedServers = computed(() => searchResults.value.filter(entry => !entry.requestStatus).length)
 const resultCount = computed(() => searchResults.value.reduce((count, entry) => count + (entry.result?.Items.length || 0), 0))
