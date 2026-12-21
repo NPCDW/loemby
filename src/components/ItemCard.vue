@@ -67,7 +67,8 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus';
 import { isPageRequestCancelled } from '../util/pageRequestScope';
 import { formatBytes } from '../util/str_util'
-import { getResolutionFromMediaSources } from '../util/play_info_util'
+import { getResolutionFromMediaSources, getResolutionLevelFromMediaSources } from '../util/play_info_util'
+import { useGlobalConfig } from '../store/db/globalConfig'
 
 const router = useRouter()
 const episodeBadgeStyle = {
@@ -83,15 +84,28 @@ const {item, embyServerId, showSeriesName} = defineProps<{
 }>()
 
 const mediaSourceTag = ref<{[key: string]: string[]}>({})
-function getTag(itemId: string, mediaSources?: MediaSource[]) {
+async function getTag(itemId: string, mediaSources?: MediaSource[]) {
     mediaSourceTag.value[itemId] = []
-    if (mediaSources) {
-        for (let mediaSource of mediaSources) {
-            const size = formatBytes(mediaSource.Size) || '0 KB'
-            const resolution = getResolutionFromMediaSources(mediaSource)
-            mediaSourceTag.value[itemId].push(size + " | " + resolution)
-        }
+    if (!mediaSources?.length) {
+        return
     }
+
+    const policy = await useGlobalConfig().getGlobalConfigValue('play_version_auto_select_policy') || 'high-resolution'
+    const sortedMediaSources = [...mediaSources]
+    if (policy === 'high-bitrate') {
+        sortedMediaSources.sort((a, b) => b.Size - a.Size)
+    } else if (policy === 'high-resolution') {
+        sortedMediaSources.sort((a, b) => {
+            const resolutionDifference = getResolutionLevelFromMediaSources(b) - getResolutionLevelFromMediaSources(a)
+            return resolutionDifference || b.Size - a.Size
+        })
+    }
+
+    mediaSourceTag.value[itemId] = sortedMediaSources.map(mediaSource => {
+        const size = formatBytes(mediaSource.Size) || '0 KB'
+        const resolution = getResolutionFromMediaSources(mediaSource)
+        return size + " | " + resolution
+    })
 }
 getTag(item.Id, (item as EpisodeItem).MediaSources)
 
