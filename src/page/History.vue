@@ -1,38 +1,35 @@
 <template>
     <el-scrollbar class="page-shell history-scrollbar" ref="scrollbarRef">
         <div class="history-pane page-content">
-            <!-- 筛选卡片：与设置页卡片风格统一 -->
-            <div class="table-section-card history-filter-card">
-                <div class="table-card-header">
-                    <div class="card-title-group">
-                        <div class="card-title-row">
-                            <span class="card-title-mark"></span>
-                            <span class="card-title">播放历史</span>
+            <section class="history-hero">
+                <div class="history-hero-header">
+                    <div class="history-title-group">
+                        <div class="history-section-title">
+                            <span class="history-section-mark"></span>
+                            <h2>播放历史</h2>
                         </div>
-                        <span class="card-desc">按服务器、剧名、集名筛选播放记录</span>
+                        <p class="history-description">按服务器、剧名、集名筛选播放记录</p>
                     </div>
                     <el-tag v-if="!loading" round disable-transitions class="result-count-tag">
                         共 {{ total }} 条记录
                     </el-tag>
                 </div>
-                <div class="table-card-body">
-                    <div class="history-filter-bar">
-                        <el-select
-                            v-model="query.emby_server_id"
-                            @change="getPlayHistory"
-                            clearable
-                            placeholder="筛选服务器"
-                            class="filter-server">
-                            <el-option v-for="embyServer in embyServers" :key="embyServer.id" :label="embyServer.server_name" :value="embyServer.id"/>
-                        </el-select>
-                        <el-input v-model="query.series_name" @keyup.enter="getPlayHistory" placeholder="剧名" clearable class="filter-input" />
-                        <el-input v-model="query.item_name" @keyup.enter="getPlayHistory" placeholder="集名" clearable class="filter-input" />
-                        <el-button class="filter-search-btn" type="primary" plain @click="getPlayHistory">
-                            查询
-                        </el-button>
-                    </div>
+                <div class="history-filter-bar">
+                    <el-select
+                        v-model="query.emby_server_id"
+                        @change="getPlayHistory"
+                        clearable
+                        placeholder="筛选服务器"
+                        class="filter-server">
+                        <el-option v-for="embyServer in embyServers" :key="embyServer.id" :label="embyServer.server_name" :value="embyServer.id"/>
+                    </el-select>
+                    <el-input v-model="query.series_name" @keyup.enter="getPlayHistory" placeholder="剧名" clearable class="filter-input" />
+                    <el-input v-model="query.item_name" @keyup.enter="getPlayHistory" placeholder="集名" clearable class="filter-input" />
+                    <el-button class="filter-search-btn" type="primary" plain @click="getPlayHistory">
+                        查询
+                    </el-button>
                 </div>
-            </div>
+            </section>
 
             <!-- 表格卡片 -->
             <div class="table-section-card history-table-card">
@@ -202,8 +199,7 @@ function rowClassName({row}: {row: PlayHistory}) {
  * 避免出现「悬空」的亮灰色块与突兀方角。
  */
 .history-scrollbar {
-    padding-top: 10px;
-    padding-bottom: 10px;
+    padding: 18px 24px 36px;
 }
 
 /* 卡片容器（与设置页 .table-section-card 保持一致） */
@@ -216,44 +212,56 @@ function rowClassName({row}: {row: PlayHistory}) {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
-.table-card-header {
+.history-hero {
+    margin-bottom: 22px;
+    padding: 24px;
+    border: 1px solid var(--el-border-color-lighter, #2e3034);
+    border-radius: 14px;
+    background: linear-gradient(135deg, rgba(64, 158, 255, 0.12), rgba(29, 29, 29, 0.4) 42%, var(--el-bg-color-overlay, #1d1d1d));
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+}
+
+.history-hero-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 16px;
+    gap: 16px;
 }
 
-.card-title-group {
+.history-title-group {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-}
-
-.card-title-row {
-    display: flex;
-    align-items: center;
+    min-width: 0;
     gap: 8px;
 }
 
-/* 标题前的强调竖条，给卡片一个视觉锚点 */
-.card-title-mark {
-    width: 3px;
-    height: 16px;
-    border-radius: 2px;
+.history-section-title {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 9px;
+}
+
+.history-section-mark {
+    flex: 0 0 4px;
+    height: 18px;
+    border-radius: 3px;
     background: var(--el-color-primary, #409eff);
 }
 
-.card-title {
-    font-size: 15px;
-    font-weight: 600;
+.history-section-title h2 {
+    margin: 0;
+    overflow-wrap: anywhere;
     color: var(--el-text-color-primary, #dcdfe6);
-    letter-spacing: 0.3px;
+    font-size: 17px;
+    line-height: 1.5;
 }
 
-.card-desc {
-    font-size: 12px;
-    color: var(--el-text-color-secondary, #909399);
-    padding-left: 11px;
+.history-description {
+    margin: 0;
+    color: var(--el-text-color-regular, #cfd3dc);
+    font-size: 14px;
+    line-height: 1.8;
 }
 
 .result-count-tag {
@@ -273,6 +281,7 @@ function rowClassName({row}: {row: PlayHistory}) {
     gap: 12px;
     flex-wrap: wrap;
     align-items: center;
+    margin-top: 22px;
 }
 
 .history-filter-bar .filter-server {
@@ -282,6 +291,16 @@ function rowClassName({row}: {row: PlayHistory}) {
 .history-filter-bar .filter-input {
     flex: 1;
     min-width: 180px;
+}
+
+@media (max-width: 720px) {
+    .history-scrollbar {
+        padding: 12px 12px 24px;
+    }
+
+    .history-hero {
+        padding: 18px;
+    }
 }
 
 .filter-search-btn {
