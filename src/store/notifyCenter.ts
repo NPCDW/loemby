@@ -9,6 +9,7 @@ import { generateGuid } from '../util/uuid_util';
 import invokeApi from '../api/invokeApi';
 import { useGlobalConfig } from './db/globalConfig';
 import { useRouter } from 'vue-router';
+import { usePlaybackStatus } from './playbackStatus';
 
 export const useNotifyCenter = defineStore('notifyCenter', () => {
     const notifyMessages = ref<NotifyMessage[]>([])
@@ -221,6 +222,12 @@ export const useNotifyCenter = defineStore('notifyCenter', () => {
             })
         } else if (payload.event_type === 'playingNotify') {
             const json: PlaybackNotifyParam = JSON.parse(payload.message);
+            const playbackStatus = usePlaybackStatus();
+            if (json.event === 'start') {
+                playbackStatus.playbackStarted(json.emby_server_id, json.item_id);
+            } else {
+                playbackStatus.playbackStopped(json.emby_server_id, json.item_id);
+            }
             let message: VNode[] = []
             if (json.event === 'start') {
                 message.push(h('div', null, '开始播放'));

@@ -203,19 +203,19 @@
                         </div>
                         <div class="eps-play-group">
                             <template v-if="currentEpisodes.UserData && currentEpisodes.UserData.PlaybackPositionTicks > 0">
-                                <el-button class="eps-primary-btn" type="primary" :loading="play_loading" @click="call_player(currentEpisodes.Id, currentEpisodes.UserData.PlaybackPositionTicks)">
+                                <el-button class="eps-primary-btn" :class="{ 'eps-server-playing': serverIsPlaying }" type="primary" :loading="play_loading" :disabled="serverIsPlaying || play_loading" @click="call_player(currentEpisodes.Id, currentEpisodes.UserData.PlaybackPositionTicks)">
                                     <el-icon :size="20" v-if="!play_loading"><i-ep-VideoPlay /></el-icon>
-                                    <span>继续播放</span>
+                                    <span>{{ serverIsPlaying ? '此服务器正在播放' : '继续播放' }}</span>
                                 </el-button>
-                                <el-button class="eps-secondary-btn" @click="call_player(currentEpisodes.Id, 0)">
+                                <el-button class="eps-secondary-btn" :class="{ 'eps-server-playing': serverIsPlaying }" :disabled="serverIsPlaying || play_loading" @click="call_player(currentEpisodes.Id, 0)">
                                     <el-icon :size="18"><i-ep-RefreshLeft /></el-icon>
-                                    <span>从头播放</span>
+                                    <span>{{ serverIsPlaying ? '此服务器正在播放' : '从头播放' }}</span>
                                 </el-button>
                             </template>
                             <template v-else>
-                                <el-button class="eps-primary-btn" type="primary" :loading="play_loading" @click="call_player(currentEpisodes.Id, 0)">
+                                <el-button class="eps-primary-btn" :class="{ 'eps-server-playing': serverIsPlaying }" type="primary" :loading="play_loading" :disabled="serverIsPlaying || play_loading" @click="call_player(currentEpisodes.Id, 0)">
                                     <el-icon :size="20" v-if="!play_loading"><i-ep-VideoPlay /></el-icon>
-                                    <span>播放</span>
+                                    <span>{{ serverIsPlaying ? '此服务器正在播放' : '播放' }}</span>
                                 </el-button>
                             </template>
                             <el-button class="eps-secondary-btn" :disabled="playedLoading" @click="played()">
@@ -248,7 +248,7 @@
                             <span class="eps-card-title-count">{{ currentEpisodes.Chapters.length }}</span>
                         </div>
                         <div class="eps-tags-wrap">
-                            <el-tag v-for="chapter in currentEpisodes.Chapters" @click="call_player(currentEpisodes.Id, chapter.StartPositionTicks)" class="eps-chapter-tag" disable-transitions>
+                            <el-tag v-for="chapter in currentEpisodes.Chapters" @click="call_player(currentEpisodes.Id, chapter.StartPositionTicks)" class="eps-chapter-tag" :class="{ 'eps-server-playing': serverIsPlaying }" :aria-disabled="serverIsPlaying" disable-transitions>
                                 <span class="eps-chapter-index">{{ chapter.ChapterIndex }}</span>
                                 <span class="eps-chapter-type">{{ chapter.MarkerType }}</span>
                                 <span class="eps-chapter-time">{{ secondsToHMS2(chapter.StartPositionTicks / 1000_0000) }}</span>
@@ -299,7 +299,7 @@
     </el-scrollbar>
 </template>
 <script lang="ts" setup>
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import embyApi, { EpisodeItem, MediaSource, UserData } from '../../api/embyApi';
 import { formatBytes, formatMbps, secondsToHMS, isInternalUrl, secondsToHMS2 } from '../../util/str_util'
 import { getResolutionFromMediaSources, getResolutionLevelFromMediaSources } from '../../util/play_info_util'
@@ -311,12 +311,15 @@ import { useImage } from '../../store/image';
 import { isPageRequestCancelled } from '../../util/pageRequestScope';
 import { useEventBus } from '../../store/eventBus';
 import { PlaybackNotifyParam } from '../../store/notifyCenter';
+import { usePlaybackStatus } from '../../store/playbackStatus';
 
 const router = useRouter()
 const route = useRoute()
 
 const embyServerId = <string>route.params.embyId
 const episodeId = <string>route.params.episodeId
+const playbackStatus = usePlaybackStatus()
+const serverIsPlaying = computed(() => playbackStatus.isPlaying(embyServerId))
 
 interface MediaSelection {
     version_select: number
@@ -581,6 +584,9 @@ async function getPlayVersionAutoSelectPolicy() {
 }
 
 function call_player(item_id: string, playbackPositionTicks: number, download: boolean = false) {
+    if (!download && serverIsPlaying.value) {
+        return
+    }
     const selection = getMediaSelection()
     const isManual = autoSelection !== undefined && (
         selection.version_select !== autoSelection.version_select ||
@@ -592,6 +598,7 @@ function call_player(item_id: string, playbackPositionTicks: number, download: b
     const nextPlayback = { manualSelection: isManual ? selection : undefined }
     if (!download) {
         playlistPlayback = nextPlayback
+        playbackStatus.beginPlayback(embyServerId, item_id)
     }
     play_loading.value = true
     return invokeApi.call_player({
@@ -604,6 +611,9 @@ function call_player(item_id: string, playbackPositionTicks: number, download: b
         ...selection,
         download: download,
     }).catch(res => {
+        if (!download) {
+            playbackStatus.playbackRequestFailed(embyServerId, item_id)
+        }
         if (playlistPlayback === nextPlayback) {
             playlistPlayback = previousPlayback
         }
@@ -1040,6 +1050,15 @@ updateCurrentEpisodes()
     box-shadow: 0 2px 10px rgba(64, 158, 255, 0.25);
 }
 
+.eps-primary-btn.eps-server-playing.is-disabled,
+.eps-secondary-btn.eps-server-playing.is-disabled {
+    background-color: var(--el-color-warning-light-9, #fdf6ec);
+    border-color: var(--el-color-warning-light-5, #e6a23c);
+    color: var(--el-color-warning-dark-2, #b88230);
+    opacity: 1;
+    cursor: not-allowed;
+}
+
 .eps-secondary-btn {
     background-color: transparent;
     border-color: var(--el-border-color-extra-light, #2b2b2c);
@@ -1077,6 +1096,14 @@ updateCurrentEpisodes()
     border-color: var(--el-color-primary-light-5, #3375b9);
     color: var(--el-color-primary, #409eff);
     background-color: var(--el-color-primary-light-9, #18222c);
+}
+
+.eps-chapter-tag.eps-server-playing {
+    background-color: var(--el-color-warning-light-9, #fdf6ec);
+    border-color: var(--el-color-warning-light-5, #e6a23c);
+    color: var(--el-color-warning-dark-2, #b88230);
+    cursor: not-allowed;
+    pointer-events: none;
 }
 
 .eps-chapter-index {
